@@ -1,0 +1,218 @@
+# AEGIS Changelog
+
+## v1.3.0 "Out-of-the-Box Engine" — 3 December 2026
+
+The brain that invents neutralisation plans. For cyber threats
+isolation IS elimination; for physical threats AEGIS plans how to
+stop the machine and the authorised hands carry it out. The user
+corrected the "brain without hands is useless" idea: people without
+hands earn, live, work and find solutions — so the README now
+carries the Brain Principle (warn early, make the plan, guide the
+operator step by step, borrow hands), and every incident report
+says who can execute the chosen plan ("Borrowed hands: ..."). He
+added the second half too: a person without hands does not ask
+others for help with every task — so the README also carries the
+Self-Reliance Principle (do it yourself first), every primitive
+has an actor (SELF / BORROWED), SELF plans get a score bonus, and
+the incident report separates "Done by AEGIS itself" from "Needs
+others".
+
+### Added
+- `aegis/outofthebox.py` (new):
+  - 12 neutralisation primitives (control-link jamming, GNSS
+    spoofing, protocol takeover, C2 isolation, failsafe triggering,
+    decoy landing beacon, interceptor / net drone, Remote ID
+    operator tracing, manufacturer kill / geofence, sensor
+    overload, automated defence trigger, area warning broadcast),
+    each with description, targets, requirements,
+    legality, effectiveness, collateral risk, feasibility and a
+    simulated effect.
+  - Every primitive has an `actor`: SELF (AEGIS does it alone:
+    C2 isolation, Remote ID tracing, automated defence trigger,
+    area warning broadcast) or BORROWED (the other 8: they need
+    authorities, a human operator, or outside hardware). SELF-only
+    plans get a +5 self-reliance bonus in the planner score.
+  - `plan_neutralisation()` — combinatorial planner over singles
+    and combinations of 2-3, scored as (effectiveness x
+    feasibility) against (collateral risk + legality penalty +
+    time). Always includes the novel Triple Lock (jam + spoof + C2
+    cut). Distinguishes stop techniques from enable techniques
+    (tracing helps but does not stop), and knows an autonomous
+    drone is not stopped by cutting its C2 link alone. The ranking
+    depends on the operator's authority: an authorised operator
+    pays no legality penalty, a civilian sees safe legal plans
+    first.
+  - `legality_gate()` — authority-only plans are NEEDS AUTHORITY
+    for a civilian (civilian jamming / spoofing is illegal in most
+    countries, including Pakistan); sensor overload is
+    military-only. The ranked list always shows at least one
+    ruled-out plan.
+  - `borrowed_hands_for()` — who can execute the chosen plan
+    (human operator / police / military command).
+  - `simulate_plan()` — step-by-step simulated outcome with a
+    success probability; a successful plan forces a landing (drone)
+    or a power-down in place (robot dog) via the machine's own
+    failsafe. Simulation only: nothing is transmitted.
+- Guardian STOP phase consults the engine for physical threats
+  (drone, robot_dog, aircraft): ranked plans, best authorised plan
+  simulated, all recorded in the incident (JSON + text) with the
+  borrowed-hands line. Cyber threats keep the existing
+  isolate/stop path. New PREVENT check: out-of-the-box engine
+  loaded (12 primitives).
+- New scenario `rogue-drone-takeover`: a hostile drone with a known
+  protocol flies toward a crowd; a police counter-drone unit is on
+  site. Engine produces ranked plans incl. the Triple Lock, the
+  chosen plan (jam + C2 cut + area warning) is simulated to a
+  forced landing at T+40s, and a military-only plan is shown as
+  NEEDS AUTHORITY. The drone-swarm scenario's report now lists
+  ranked plans too. The incident record separates "Done by AEGIS
+  itself" from "Needs others" for the chosen plan.
+- `tests/test_outofthebox.py` (new, 21 tests): primitives, planner
+  ranking, Triple Lock, legality gate (civilian / police /
+  military), borrowed hands, benign + aircraft get no plans,
+  takeover scenario end to end, drone-swarm plans, min-cut intact.
+- README: Brain Principle section + v1.3 section + v1.3 honest
+  limits; 7 scenarios; layout updated.
+
+### Honest limits
+- Simulation only: no radio transmission, no code that talks to a
+  real drone, no protocol frames or keys stored anywhere, no
+  weapon. Real RF action needs licensed transmitters and legal
+  authority. Protocol takeover of a real drone needs that drone's
+  protocol knowledge and authority.
+
+## v1.2.0 "Global Watch" — 3 December 2026
+
+Live public data (OSINT) + global watch. The OpenSky public ADS-B
+API was tested live from this machine (real aircraft over southern
+Pakistan returned), as was the USGS earthquake feed. Everything is
+defensive-only: AEGIS never touches an aircraft, it alerts the
+aviation authorities.
+
+### Added
+- `aegis/osint.py` (new):
+  - `OpenSkyClient` — live aircraft states from the OpenSky public
+    REST API (no key), with a 60-second cache and graceful fallback
+    to clearly-marked SAMPLE data when the API is unreachable.
+  - `parse_state_vector()` — parses OpenSky state vectors (icao24,
+    callsign, origin country, lat/lon, baro + geo altitude, velocity,
+    heading, vertical rate, squawk, on-ground).
+  - `ThreatRules` — public rules: squawk 7500 (hijack, CRITICAL),
+    7700 (emergency, CRITICAL), 7600 (radio failure, HIGH),
+    no-fly-zone entry below ceiling, no callsign + low + fast,
+    steep descent while low.
+  - `NoFlyZone` — protected sky box (name, lat/lon bounds,
+    max altitude in ft).
+  - `PublicSourceRegistry` — OpenSky (live aircraft, no key) and
+    USGS earthquake feed (no key), each with a live/unreachable
+    status check.
+  - `scan_region()` — fetches a region and runs the rules; always
+    reports honestly whether the data is live or sample.
+- `OSINT_THREAT` tripwire (weight 45, likelihood ratio 50) — a
+  hijack/emergency squawk on the public feed.
+- `Aircraft` entity (`aegis/entities.py`) — an ADS-B aircraft;
+  always uncontrolled. Isolation only FLAGS it to air-traffic
+  control; STOP only sends an authorities alert + evidence report.
+  AEGIS never touches an aircraft.
+- New scenario `global-watch`: scans southern Pakistan (sample data
+  by default), injects one SIMULATED hostile aircraft (squawk 7500,
+  no callsign, inside the Karachi school no-fly zone, low and
+  diving). Raises RED, alerts the aviation authorities, leaves
+  normal traffic alone. `--global-watch-live` runs it on the real
+  live OpenSky feed.
+- PREVENT checks grew from 8 to 9: "live OSINT feed reachable".
+  The check is set from the scan itself (live data = pass, sample
+  fallback = fail with a warning, and AEGIS continues).
+- Incident reports now include the OSINT scan summary (JSON + text).
+- `aegis/isolator.py`: aircraft are flagged to ATC, never
+  "isolated"; `aegis/stopper.py`: aircraft get an authorities alert
+  and an aviation-authorities evidence report.
+
+### Honest limits (v1.2)
+- ADS-B only shows aircraft with their transponder ON. Military,
+  stealth and transponder-off targets are invisible.
+- Real military / civil radar data is NOT public. AEGIS does not
+  have it; only governments operate those radars.
+- AEGIS cannot shoot down, force down, or physically stop any
+  aircraft. It alerts the aviation authorities, who act.
+
+### Tests
+- 69 old tests still passing + new `tests/test_osint.py` (23 tests):
+  state-vector parsing (incl. geo-altitude fallback), every threat
+  rule, benign aircraft with no findings, offline fallback with the
+  sample flag, cache behaviour, source registry live/unreachable,
+  and the global-watch scenario (RED, authorities alert, normal
+  traffic untouched).
+- Two old count assertions updated to the counts this version
+  mandates: scenarios 5 -> 6, PREVENT checks 8 -> 9. Every other
+  old assertion is untouched.
+
+## v1.1.0 "Quantum Upgrade" — 3 December 2026
+
+Quantum-inspired upgrades + advanced maths, all simulated on
+classical hardware. No real quantum computer exists here, and the
+Shannon/Turing/Rice impossibility theorems are unchanged.
+
+### Added
+- `aegis/quantum.py` (new):
+  - `SimulatedQRNG` — quantum random source interface (OS entropy
+    behind it; production must use certified QRNG hardware). Used for
+    unpredictable monitor scheduling.
+  - `CryptoRegistry` — crypto-agility registry: RSA-2048 and ECC-P256
+    flagged QUANTUM-VULNERABLE; ML-KEM-768, ML-DSA-65 and
+    HYBRID-X25519-ML-KEM-768 safe. Algorithms swap by name.
+  - `hybrid_key_exchange()` — SIMULATED hybrid exchange (SHA-3/SHAKE
+    shape only; production must use a certified ML-KEM library).
+  - `grover_search()` — real 4-qubit state-vector Grover simulator:
+    finds a marked item among 16 in 3 steps with ~96% probability.
+  - `search_incident_log()` — finds a threat fingerprint in the
+    incident log with Grover's search.
+  - Quantum sensing models — classical vs quantum-enhanced radar
+    detection probability (6 dB quantum-illumination advantage,
+    illustrative model).
+- `aegis/graphcut.py` (new): Edmonds-Karp max-flow/min-cut with
+  node splitting. ISOLATE now cuts the smallest set of links that
+  separates rogue nodes from the clean network; falls back to
+  block-all when no finite cut exists.
+- `QUANTUM_KEY_BREAK` tripwire (weight 35) — a quantum computer
+  breaking legacy keys (Shor's algorithm, simulated).
+- Bayesian tripwire scoring in `aegis/watcher.py`: each tripwire has
+  a likelihood ratio; the evaluation now reports P(threat). A single
+  weak signal alone cannot escalate to ORANGE/RED (level capped at
+  YELLOW); combined strong evidence keeps the score level.
+- New scenario `quantum-intercept`: a rogue AI breaks RSA-2048 keys
+  with a quantum computer; two rogue copies share one gateway, so the
+  min-cut isolates both with ONE link cut; AEGIS flags the keys,
+  migrates to hybrid PQC, re-keys the control server, and stops the
+  intrusion. The victim control server is re-keyed, not shut down.
+- Quantum sensing note in the drone-swarm scenario: quantum radar
+  detects at 38% vs classical 13% at 8 km; 90% detection at 4.08 km
+  vs 2.89 km.
+- PREVENT startup checks grew from 6 to 8: "PQC migration status"
+  and "QRNG available".
+- Incident reports now include Bayesian probability, min-cut links,
+  and the quantum response record (JSON + plain text).
+- `UPGRADES.md` (new): further upgrade suggestions beyond v1.1.
+
+### Changed
+- `isolate_threat_map()` now returns `(actions, min_cut)` instead of
+  just `actions`; the guardian records the min-cut in the incident.
+- Version 1.0.0 -> 1.1.0, codename "Foundation Build" ->
+  "Quantum Upgrade".
+
+### Tests
+- 69 tests, all passing (33 from v1.0 + 36 new).
+- Two v1.0 count assertions were updated to the new counts the task
+  itself mandated: scenarios 4 -> 5, PREVENT checks 6 -> 8. Every
+  other v1.0 assertion is untouched and still passes.
+- New: `tests/test_quantum.py` (19 tests), `tests/test_graphcut.py`
+  (8 tests), 7 Bayesian tests in `test_watcher.py`, 2 quantum
+  scenario tests in `test_scenarios.py`.
+
+## v1.0.0 "Foundation Build" — 3 December 2026
+
+First working version. 6-phase shutdown algorithm (WATCH, TRACE,
+ISOLATE, STOP, VERIFY, PREVENT), 8 tripwires, additive threat
+scoring, block-all isolation, simulated shutdown / evidence reports,
+7-day verification, human confirmation for RED, audit log, 4
+scenarios, 33 tests passing.

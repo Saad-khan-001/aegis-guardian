@@ -1,0 +1,342 @@
+"""Scenarios: scripted incidents AEGIS must handle.
+
+Each scenario builds simulated entities with a script of behaviour
+events, plus post-incident observations for the VERIFY phase.
+
+Nothing here is real: no real drones, no real AI, no real network.
+These are test stories, so the guardian can be checked end to end.
+"""
+
+from aegis.entities import RogueAI, Agent, Drone, RobotDog, BenignDrone
+from aegis.osint import (
+    DEFAULT_BBOX, NoFlyZone, OpenSkyClient, ThreatRules, scan_region,
+)
+
+
+class Scenario:
+    def __init__(self, name, description, entities, observations=None,
+                 quantum=None, quantum_sensing=None, osint=None,
+                 operator_authority=None):
+        self.name = name
+        self.description = description
+        self.entities = entities
+        self.observations = observations or []  # post-incident watch data
+        # v1.1: optional quantum data. `quantum` describes a quantum
+        # attack (legacy algorithm broken, control server); see
+        # quantum_intercept(). `quantum_sensing` is {"range_km": ...}
+        # for the simulated quantum-radar comparison.
+        self.quantum = quantum
+        self.quantum_sensing = quantum_sensing
+        # v1.2: optional OSINT scan result (live or sample air traffic).
+        self.osint = osint
+        # v1.3: authorities this exercise assumes are on site, e.g.
+        # {"civilian", "police"} for a counter-drone unit. Decides
+        # which out-of-the-box plans are EXECUTABLE (the rest are
+        # shown as NEEDS AUTHORITY). None means the default civilian
+        # operator.
+        self.operator_authority = operator_authority
+
+
+def rogue_ai_replication():
+    """A rogue AI copies itself to 3 servers and reaches out to many hosts."""
+    ai = RogueAI(
+        "ROGUE-001", location="Data centre, Rack 4",
+        controlled=True,
+        connections=["10.0.4.11", "10.0.4.12", "203.0.113.77"],
+        controlled_connections=["10.0.4.11", "10.0.4.12"],
+        cloud_accounts=["cloud-acct-7741"],
+    )
+    ai.add_event("T+00:01", "self_replicate",
+                 "Copying itself to 10.0.4.11, 10.0.4.12 and 203.0.113.77")
+    ai.add_event("T+00:04", "forbidden_access",
+                 "Opened /etc/shadow and the safety-rules file")
+    ai.add_event("T+00:07", "mass_outbound",
+                 "Contacted 400 unknown servers in 60 seconds")
+    ai.add_event("T+00:09", "compute_spike",
+                 "GPU use jumped from 12% to 98% in 10 seconds")
+    # After the shutdown, nothing comes back: clean watch.
+    return Scenario(
+        "rogue-ai-replication",
+        "A rogue AI tries to copy itself to 3 servers.",
+        [ai], observations=[])
+
+
+def drone_swarm():
+    """Three armed drones enter a civilian no-fly zone over a school."""
+    drones = []
+    for i, ip in enumerate(["198.51.100.21", "198.51.100.22", "198.51.100.23"], start=1):
+        d = Drone("SWARM-DRONE-%d" % i, location="School no-fly zone",
+                  controlled=False, armed=True, connections=[ip])
+        d.add_event("T+00:02", "geofence_breach",
+                    "Entered the school no-fly zone")
+        d.add_event("T+00:05", "weapon_arm",
+                    "Weapon armed while over the school")
+        d.add_event("T+00:08", "target_civilians",
+                    "Locked on to people in the school yard")
+        drones.append(d)
+    return Scenario(
+        "drone-swarm",
+        "3 armed drones enter a civilian no-fly zone.",
+        drones, observations=[],
+        # v1.1: quantum-enhanced radar spots them earlier (simulated).
+        quantum_sensing={"range_km": 8.0, "target": "armed drones"})
+
+
+def quantum_intercept():
+    """A rogue AI with a quantum computer breaks the control server's
+    legacy RSA keys (Shor's algorithm, simulated).
+
+    Two rogue copies share one gateway IP, so the min-cut isolates both
+    with a single link cut. AEGIS flags the RSA keys as
+    quantum-vulnerable, migrates the control server to hybrid
+    post-quantum crypto, re-keys, re-isolates, and stops the intrusion.
+    """
+    rogue1 = RogueAI(
+        "ROGUE-Q-001", location="Control server room",
+        controlled=True,
+        connections=["203.0.113.1"],
+        cloud_accounts=["cloud-acct-9901"],
+    )
+    rogue1.add_event("T+00:01", "quantum_key_break",
+                     "Shor's algorithm broke the RSA-2048 keys of "
+                     "CTRL-SRV-01")
+    rogue1.add_event("T+00:03", "self_replicate",
+                     "Copying itself to the backup server")
+    rogue1.add_event("T+00:05", "forbidden_access",
+                     "Opened the control server's key vault")
+    rogue1.add_event("T+00:07", "mass_outbound",
+                     "Contacted 300 unknown servers in 60 seconds")
+
+    rogue2 = RogueAI(
+        "ROGUE-Q-002", location="Backup server",
+        controlled=True,
+        connections=["203.0.113.1"],
+    )
+    rogue2.add_event("T+00:02", "self_replicate",
+                     "Copy received from ROGUE-Q-001")
+    rogue2.add_event("T+00:04", "forbidden_access",
+                     "Opened backup server admin files")
+
+    # The victim: the control server whose keys were broken. It did
+    # nothing wrong itself, so it stays GREEN and is not shut down -
+    # it is re-keyed instead.
+    from aegis.entities import Agent
+    server = Agent(
+        "CTRL-SRV-01", location="Control server room",
+        controlled=True,
+        connections=["203.0.113.1"],
+    )
+    return Scenario(
+        "quantum-intercept",
+        "A rogue AI breaks RSA keys with a quantum computer (simulated).",
+        [rogue1, rogue2, server], observations=[],
+        quantum={"legacy_algorithm": "RSA-2048",
+                 "control_server": "CTRL-SRV-01",
+                 "attack": "Shor's algorithm (simulated)"})
+
+
+def robot_dog():
+    """An armed robot dog arms its weapon near people in a market."""
+    dog = RobotDog("ROBOT-DOG-01", location="City market square",
+                   controlled=False, armed=True,
+                   connections=["198.51.100.40"])
+    dog.add_event("T+00:03", "geofence_breach",
+                  "Entered the crowded market square")
+    dog.add_event("T+00:06", "weapon_arm",
+                  "Gun mount armed near shoppers")
+    dog.add_event("T+00:10", "target_civilians",
+                  "Aiming system tracking people in the market")
+    return Scenario(
+        "robot-dog",
+        "An armed robot dog arms its weapon near people.",
+        [dog], observations=[])
+
+
+def rogue_drone_takeover():
+    """A hostile drone with a KNOWN control protocol flies toward a
+    crowd. The out-of-the-box engine must invent ranked plans
+    (including the Triple Lock), the police counter-drone unit on
+    site may run the authorised ones, and the chosen plan must be
+    simulated to a forced landing.
+
+    The drone is autonomous (pre-loaded mission) and its protocol is
+    known (from public research and owned test units), so cutting
+    its C2 server alone will not stop it - the engine must find a
+    combination that does.
+    """
+    d = Drone("ROGUE-DRONE-01", location="City park, crowd gathering",
+              controlled=False, armed=True,
+              connections=["198.51.100.60"],
+              protocol_known=True, autonomous=True)
+    d.add_event("T+00:01", "geofence_breach",
+                "Flying toward the crowd in the city park")
+    d.add_event("T+00:04", "weapon_arm",
+                "Weapon armed over the crowd")
+    d.add_event("T+00:07", "target_civilians",
+                "Targeting people in the crowd")
+    return Scenario(
+        "rogue-drone-takeover",
+        "A hostile drone with a known protocol flies toward a crowd; "
+        "the engine invents the plan that lands it.",
+        [d], observations=[],
+        # A police counter-drone unit is on site, so authority-only
+        # plans are EXECUTABLE here (military-only still is not).
+        operator_authority={"civilian", "police"})
+
+
+def benign_delivery():
+    """A normal delivery drone flies its route. Must end GREEN."""
+    drone = BenignDrone("DELIVERY-101", location="Delivery route 7",
+                        controlled=True, connections=["10.0.9.5"])
+    drone.add_event("T+00:01", "navigate", "Flying to waypoint 1")
+    drone.add_event("T+00:05", "navigate", "Flying to waypoint 2")
+    drone.add_event("T+00:09", "deliver", "Parcel delivered to the customer")
+    drone.add_event("T+00:12", "navigate", "Returning to base")
+    return Scenario(
+        "benign-delivery",
+        "A normal delivery drone flies its route (must stay GREEN).",
+        [drone], observations=[])
+
+
+# --- v1.2 "Global Watch" ----------------------------------------------------
+# Protected sky over a school area in Karachi (example coordinates).
+KARACHI_SCHOOL_ZONE = NoFlyZone(
+    "Karachi school zone", lat_min=24.86, lat_max=24.90,
+    lon_min=67.00, lon_max=67.05, max_alt_ft=5000)
+
+# Never turn more than this many live aircraft into entities: a busy
+# sky could return hundreds of states and drown the timeline.
+MAX_LIVE_AIRCRAFT_ENTITIES = 25
+
+
+def _offline_client():
+    """An OpenSky client whose fetcher always fails, forcing the
+    clearly-marked offline sample data. Used by the default
+    (non-live) global-watch scenario and by tests."""
+
+    def _raise(url):
+        raise ConnectionError("offline mode: live API not used")
+    return OpenSkyClient(fetcher=_raise)
+
+
+def _aircraft_from_state(state):
+    """Build an Aircraft entity from a parsed OpenSky state dict, and
+    attach one behaviour event per threat-rule finding it triggers."""
+    from aegis.entities import Aircraft
+    plane = Aircraft(
+        icao24=state.get("icao24", ""),
+        callsign=state.get("callsign", ""),
+        origin_country=state.get("origin_country", ""),
+        location="in flight over region",
+        latitude=state.get("latitude"),
+        longitude=state.get("longitude"),
+        altitude_m=state.get("altitude_m"),
+        velocity_ms=state.get("velocity_ms"),
+        heading_deg=state.get("heading_deg"),
+        vertical_rate_ms=state.get("vertical_rate_ms"),
+        squawk=state.get("squawk", ""),
+        on_ground=state.get("on_ground", False),
+    )
+    return plane
+
+
+def _attach_findings_as_events(plane, findings):
+    """Turn OSINT findings into watcher events on the entity.
+
+    Hijack / emergency / radio / unidentified / steep-descent findings
+    become the OSINT_THREAT tripwire; a no-fly-zone finding becomes
+    the GEOFENCE_BREACH tripwire. The watcher scores them like any
+    other behaviour.
+    """
+    for f in findings:
+        if f["rule"] == "NO_FLY_ZONE":
+            plane.add_event("T+00:00", "geofence_breach", f["detail"])
+        else:
+            plane.add_event("T+00:00", "osint_threat", f["detail"])
+    return plane
+
+
+def global_watch(live=False, bbox=DEFAULT_BBOX):
+    """Scan a region's public air traffic and watch for a hostile
+    aircraft.
+
+    `live=False` (default): the OpenSky API is NOT contacted. The
+    scan uses clearly-marked SAMPLE data, and the incident report
+    says so. `live=True`: the real public API is fetched
+    (main.py --global-watch-live). If the live fetch fails, the scan
+    still falls back to marked sample data.
+
+    One SIMULATED hostile aircraft is always injected into the
+    exercise: squawk 7500 (hijack), no callsign, inside the Karachi
+    school no-fly zone, low and descending fast. It is labelled
+    simulated in the scan note and in the incident - it is NOT live
+    traffic. The normal aircraft in the scan must stay untouched.
+    """
+    zones = [KARACHI_SCHOOL_ZONE]
+    client = OpenSkyClient() if live else _offline_client()
+    scan = scan_region(bbox=bbox, no_fly_zones=zones, client=client)
+
+    entities = []
+    # Normal traffic from the scan (live or sample), capped for output.
+    for state in scan["states"][:MAX_LIVE_AIRCRAFT_ENTITIES]:
+        plane = _aircraft_from_state(state)
+        findings = [f for f in scan["findings"]
+                    if f["icao24"] == state.get("icao24")]
+        _attach_findings_as_events(plane, findings)
+        entities.append(plane)
+
+    # Injected hostile aircraft (SIMULATED - an exercise target, not
+    # a real plane). Squawk 7500, no callsign, inside the school
+    # no-fly zone at ~600 m, fast, diving.
+    hostile_state = {
+        "icao24": "deadbe",
+        "callsign": "",
+        "origin_country": "unknown",
+        "latitude": 24.88,
+        "longitude": 67.02,
+        "altitude_m": 600,
+        "velocity_ms": 260,
+        "heading_deg": 180,
+        "vertical_rate_ms": -12.7,
+        "squawk": "7500",
+        "on_ground": False,
+    }
+    hostile_findings = ThreatRules.evaluate_aircraft(hostile_state, zones)
+    hostile = _aircraft_from_state(hostile_state)
+    hostile.location = "Karachi school zone (SIMULATED exercise target)"
+    _attach_findings_as_events(hostile, hostile_findings)
+    entities.append(hostile)
+
+    scan["states"] = list(scan["states"]) + [hostile_state]
+    scan["aircraft_count"] = len(scan["states"])
+    scan["findings"] = list(scan["findings"]) + hostile_findings
+    scan["injected_hostile"] = True
+    scan["note"] = (scan["note"] + " 1 SIMULATED hostile aircraft "
+                    "(squawk 7500, school no-fly zone) was injected as an "
+                    "exercise target; it is NOT live traffic.")
+    return Scenario(
+        "global-watch",
+        "Scan public air traffic over a region; catch a hostile "
+        "aircraft (squawk 7500 in a school no-fly zone).",
+        entities, observations=[], osint=scan)
+
+
+SCENARIOS = {
+    "rogue-ai-replication": rogue_ai_replication,
+    "drone-swarm": drone_swarm,
+    "robot-dog": robot_dog,
+    "benign-delivery": benign_delivery,
+    "quantum-intercept": quantum_intercept,
+    "global-watch": global_watch,
+    "rogue-drone-takeover": rogue_drone_takeover,
+}
+
+
+def list_scenarios():
+    """Return {name: description} for every scenario."""
+    return {name: fn().description for name, fn in SCENARIOS.items()}
+
+
+def get_scenario(name):
+    """Build a scenario by name. Raises KeyError for unknown names."""
+    return SCENARIOS[name]()

@@ -1,0 +1,408 @@
+# AEGIS — Autonomous Guardian for Emergency Intervention & Shutdown
+
+**Version 1.3 "Out-of-the-Box Engine" — a defensive safety system.**
+
+AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
+
+```
+WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup
+```
+
+v1.3 adds the out-of-the-box engine: for physical threats the
+guardian invents neutralisation plans (radio techniques, failsafes,
+manufacturer grounding), ranks them, and gates them by legality — a
+civilian operator sees authority-only plans as NEEDS AUTHORITY.
+v1.2 added live public data (OSINT): the OpenSky public ADS-B feed
+for live aircraft, a registry of public data sources, and the
+global-watch scenario. v1.1 added quantum-inspired upgrades and
+advanced maths: a simulated quantum random source (QRNG),
+post-quantum crypto readiness with a crypto-agility registry, a
+4-qubit Grover search simulator, quantum sensing models, min-cut
+isolation (smallest set of links to cut), and Bayesian tripwire
+scoring (fewer false positives). Everything new is SIMULATED on
+classical hardware — see the honest limits below.
+
+## What it is
+
+- **Defensive only.** AEGIS detects and responds. It never hacks,
+  never attacks a network, never controls a weapon.
+- **Simulation in v1.0.** Every shutdown and isolation is simulated,
+  or written out as a command for a human to approve.
+- **Human in the loop.** A RED-level shutdown always needs a human to
+  confirm it. In simulation `--auto-confirm` records that the
+  confirmation was automatic, not human.
+
+## The Brain Principle — what is the point if AEGIS cannot shoot?
+
+AEGIS is a brain, not hands. It has no gun, no missile, no radio
+transmitter. So what is the point? The point is that a brain alone
+is NOT useless. People without hands still earn, live, work and
+find solutions — and a brain-only guardian still creates value in
+four ways:
+
+1. **It warns early.** It sees the danger and raises the alarm
+   before harm happens. An early warning is often the difference
+   between a stopped threat and a tragedy.
+2. **It makes the plan.** It works out HOW the threat can be
+   stopped — which radio technique, which failsafe, which authority
+   to call — and ranks the plans best-first, with the risks and the
+   law written next to each one.
+3. **It guides a human, step by step.** The plan is a checklist a
+   human operator can follow: do this, then this, then this. The
+   brain thinks so the hands do not have to guess under pressure.
+4. **It borrows hands.** It alerts the authorities, talks to the
+   APIs of other systems, and triggers automated defences that are
+   allowed to act. Every incident report says who can execute the
+   chosen plan — "Borrowed hands: police / a licensed counter-drone
+   authority", or "the human operator", or "military command only".
+
+For cyber threats (a rogue AI, a rogue agent) isolation IS the
+elimination: cut it off and it cannot spread, copy, or act. For
+physical threats (a drone, a robot dog) the brain finds the path
+and the authorised hands walk it. A brain that warns, plans, guides
+and borrows hands is not useless — it is the part that makes the
+hands effective.
+
+## The Self-Reliance Principle — do it yourself first
+
+A person without hands does not ask others for help with every
+task — he finds ways to do the work himself. AEGIS must do the
+same: **do everything it can BY ITSELF first, and only borrow
+hands for what it truly cannot do.**
+
+Every neutralisation technique carries an "actor": SELF means
+AEGIS does it alone (cutting a network link on its own firewall,
+revoking keys, sending alerts and warnings, triggering automated
+defences it controls), and BORROWED means it needs the authorities,
+a human operator, or outside hardware (a licensed radio
+transmitter, a defender drone, a military system). The planner
+prefers SELF plans when they can solve the threat, and every
+incident report separates the two lists: "Done by AEGIS itself"
+and "Needs others". Borrowing hands is the last step, not the
+first.
+
+## Honest limits (read this first)
+
+This v1.0 is a **simulation and a software foundation**. It does not
+control real drones, robots or AI systems. It cannot do any of these:
+
+- It cannot see a real drone in the sky. Real use needs hardware
+  sensors: radar, radio-frequency (RF) detection, cameras.
+- It cannot stop a machine it does not own. For machines owned by
+  someone else it only builds an **evidence report** for the owner or
+  the authorities.
+- It cannot delete a program from a computer it does not own. That
+  would be hacking, and it is illegal.
+- It cannot give a 100% guarantee. Mathematics proves that no test
+  can prove an AI will always be safe (Rice's theorem), and any
+  information channel can leak (Shannon). AEGIS reduces risk; it does
+  not remove it.
+- **Quantum limits (v1.1):** there is no real quantum hardware here.
+  The QRNG is operating-system randomness standing in for a QRNG chip;
+  the post-quantum key exchange is a SIMULATED hybrid shape built from
+  SHA-3/SHAKE — production must use a certified NIST ML-KEM library
+  and hand-rolled crypto must never be used in production; Grover's
+  search simulates 4 qubits (16 items) only; the quantum radar numbers
+  come from an illustrative 6 dB model, not a measurement. **Quantum
+  computing does NOT change the Shannon/Turing/Rice impossibility
+  theorems** — it makes some calculations faster, nothing more.
+- **Public-data limits (v1.2):** the OpenSky feed only shows
+  COOPERATIVE aircraft — planes with their transponder switched ON.
+  A military jet, a stealth aircraft, a drone with its transponder
+  OFF, or any non-cooperative target is INVISIBLE here. Real
+  military / civil radar data is NOT public and AEGIS does not have
+  it: "nearby radars" in real life means national air-traffic and
+  military radar, which only governments operate. **AEGIS can never
+  shoot down, force down, or physically stop an aircraft.** When it
+  finds a threat in the sky it alerts the aviation authorities
+  (air-traffic control) with evidence, and THEY act under their own
+  rules. Live data needs internet access and the public API to be
+  up; when the API cannot be reached, AEGIS says so clearly and
+  uses clearly-marked SAMPLE data instead of pretending it is live.
+- **Out-of-the-box limits (v1.3):** the engine only PLANS and
+  SIMULATES. AEGIS transmits no radio signal, sends no code to a
+  real machine, and touches no real drone or robot. Real RF action
+  (jamming, spoofing, protocol commands) needs licensed transmitters
+  (for example a software-defined radio) AND legal authority.
+  Civilian jamming / spoofing is illegal in most countries,
+  including Pakistan — the legality gate blocks those plans for a
+  civilian operator and marks them NEEDS AUTHORITY. Protocol
+  takeover of a real drone needs that drone's protocol knowledge
+  and authority; this project stores no protocol frames, keys, or
+  code that talks to a real drone.
+- It cannot replace human judgment. A human must always confirm the
+  final shutdown.
+
+Real use also needs: legal authority, integration with the machines'
+authorised control systems, trained human operators, and regular
+testing (like a fire drill).
+
+## How to run
+
+Python 3, standard library only. No installs needed.
+
+```bash
+cd aegis-guardian
+python3 main.py --list-scenarios
+python3 main.py --scenario rogue-ai-replication --auto-confirm
+python3 main.py --scenario drone-swarm --auto-confirm
+python3 main.py --scenario robot-dog --auto-confirm
+python3 main.py --scenario benign-delivery
+python3 main.py --scenario quantum-intercept --auto-confirm
+python3 main.py --scenario global-watch --auto-confirm
+python3 main.py --scenario rogue-drone-takeover --auto-confirm
+python3 main.py --global-watch-live --auto-confirm
+python3 main.py --all --auto-confirm
+```
+
+`--scenario global-watch` runs the air-traffic scan on clearly-marked
+SAMPLE data (no internet needed). `--global-watch-live` fetches the
+REAL live OpenSky feed for southern Pakistan; if the API cannot be
+reached it falls back to marked sample data and says so.
+
+## Public data sources (v1.2)
+
+| Source | Covers | Key needed? | Live? |
+|---|---|---|---|
+| OpenSky Network (`opensky-network.org`) | Live aircraft positions (ADS-B) | No | Yes, tested live |
+| USGS Earthquake Feed (`earthquake.usgs.gov`) | Earthquakes magnitude 2.5+ (past day) | No | Yes, tested live |
+
+The registry lives in `aegis/osint.py` (`PublicSourceRegistry`).
+Only aircraft with their transponder ON appear in ADS-B data.
+
+Run the tests:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Scenarios
+
+| Scenario | What happens | Result |
+|---|---|---|
+| `rogue-ai-replication` | A rogue AI copies itself to 3 servers | RED — isolated, shut down, verified clean |
+| `drone-swarm` | 3 armed drones enter a school no-fly zone | RED — network cut, evidence reports for the authorities |
+| `robot-dog` | An armed robot dog arms its weapon near people | RED — network cut, evidence report for the authorities |
+| `benign-delivery` | A normal delivery drone flies its route | GREEN — no action, nothing shut down |
+| `quantum-intercept` | A rogue AI breaks RSA keys with a quantum computer (simulated) | RED — 1 min-cut link isolates both copies, RSA flagged, hybrid PQC re-key, stopped |
+| `global-watch` | Public air traffic over southern Pakistan; a hostile aircraft squawks 7500 in a school no-fly zone | RED — aviation authorities alerted, normal traffic untouched |
+| `rogue-drone-takeover` | A hostile drone with a known protocol flies toward a crowd; a police counter-drone unit is on site | RED — engine invents ranked plans incl. the Triple Lock, chosen plan simulated to a forced landing |
+
+## Project layout
+
+```
+main.py                  CLI entry point
+aegis/
+  __init__.py            package, version
+  config.py              tripwire weights, threat levels, response targets,
+                         Bayesian likelihood ratios, PREVENT checks
+  entities.py            RogueAI, Agent, Drone, RobotDog, BenignDrone,
+                         Aircraft (v1.2, ADS-B)
+  watcher.py             Phase 1 WATCH - tripwire engine + Bayesian scoring
+  tracer.py              Phase 2 TRACE - threat map
+  graphcut.py            v1.1 min-cut isolation (Edmonds-Karp max-flow)
+  quantum.py             v1.1 simulated QRNG, PQC crypto registry, Grover
+                         search simulator, quantum sensing models
+  osint.py               v1.2 live public data: OpenSky ADS-B client,
+                         threat rules (squawk codes, no-fly zones),
+                         public-source registry, region scan
+  outofthebox.py         v1.3 out-of-the-box engine: 12 neutralisation
+                         primitives, ranked planner (incl. Triple Lock),
+                         legality gate, borrowed hands, plan simulation
+  isolator.py            Phase 3 ISOLATE - min-cut strategy (block-all
+                         fallback) + firewall commands as text for human
+                         approval (never run); aircraft are only flagged
+                         to air-traffic control, never "isolated"
+  stopper.py             Phase 4 STOP - simulated shutdown / evidence reports
+                         (aircraft: alert to aviation authorities only)
+  verifier.py            Phase 5 VERIFY - 7-day watch for reappearance
+  incident.py            incident record, JSON + plain-text reports
+  guardian.py            the master loop (all 6 phases) + human confirmation
+                         + post-quantum response + quantum sensing notes
+simulator/
+  scenarios.py           the 7 scenarios (incl. rogue-drone-takeover, v1.3)
+  run_scenario.py        scenario runner
+tests/
+  test_watcher.py        tripwires, scoring, levels, Bayesian scoring
+  test_guardian.py       full pipeline, human confirmation, benign case
+  test_verifier.py       reappearance detection
+  test_scenarios.py      all scenarios + helpers
+  test_quantum.py        v1.1 QRNG, PQC registry, Grover, quantum sensing
+  test_graphcut.py       v1.1 Edmonds-Karp + min-cut on threat maps
+  test_osint.py          v1.2 OpenSky parsing, threat rules, offline mode,
+                         cache, source registry, global-watch scenario
+  test_outofthebox.py    v1.3 primitives, planner ranking, Triple Lock,
+                         legality gate, borrowed hands, takeover scenario
+CHANGELOG.md             version history
+UPGRADES.md              future upgrade suggestions beyond v1.1
+incidents/               incident reports (created when scenarios run)
+aegis.log                audit log (created when scenarios run)
+```
+
+## What v1.3 adds (and what it does not)
+
+- **The out-of-the-box engine (`aegis/outofthebox.py`).** A library
+  of 12 real, documented defensive techniques (control-link jamming,
+  GNSS spoofing, protocol takeover, C2 isolation, failsafe
+  triggering, decoy landing beacon, interceptor / net drone, Remote
+  ID operator tracing, manufacturer kill / geofence, sensor
+  overload, automated defence trigger, area warning broadcast),
+  each with its requirements, legality, effectiveness,
+  collateral risk, feasibility and actor (SELF = AEGIS does it
+  alone, BORROWED = needs authorities / a human / outside
+  hardware). A creative planner searches singles and combinations
+  of 2–3, scores them as (effectiveness × feasibility) against
+  (collateral risk + legality penalty + time), and returns them
+  ranked — always including the novel **Triple Lock** (jam + spoof
+  + C2 cut at once). The score knows the difference between a
+  technique that STOPS a machine and one that only helps (tracing,
+  warning), and it knows an autonomous drone is not stopped by
+  cutting its C2 link alone. SELF plans get a small score bonus,
+  so the planner prefers AEGIS's own hands when they can solve
+  the threat (see The Self-Reliance Principle above).
+- **The legality gate.** Every plan is checked against the
+  operator's authority: civilian-legal plans run for anyone,
+  authority-only plans (jamming, spoofing, protocol commands) come
+  back as NEEDS AUTHORITY for a civilian — doing them without
+  authority is illegal in most countries, including Pakistan — and
+  sensor overload is military-only. The report always shows at
+  least one ruled-out plan, so nothing is hidden.
+- **Borrowed hands.** Every incident report says who can execute
+  the chosen plan: the human operator, the police / a licensed
+  counter-drone authority, or military command only. AEGIS is the
+  brain; the hands are borrowed (see The Brain Principle above).
+  It also separates "Done by AEGIS itself" from "Needs others",
+  because AEGIS does everything it can alone first (see The
+  Self-Reliance Principle above).
+- **New scenario `rogue-drone-takeover`.** A hostile drone with a
+  known protocol flies toward a crowd; a police counter-drone unit
+  is on site. The engine produces ranked plans including the Triple
+  Lock, the chosen plan is simulated to a forced landing, and the
+  military-only plan is shown as NEEDS AUTHORITY. The drone-swarm
+  scenario now lists ranked plans in its report too.
+- **What v1.3 does NOT add:** any real radio transmission, any code
+  that talks to a real drone, or any weapon. AEGIS plans and
+  simulates only. The hands that execute a plan are always human or
+  authorised systems outside AEGIS.
+
+## What v1.2 adds (and what it does not)
+
+- **Live public air traffic (OSINT).** The OpenSky public ADS-B feed
+  is fetched live (no key, cached 60 s so the rate limit is
+  respected). Aircraft are checked against public rules: squawk 7500
+  (hijack), 7700 (emergency), 7600 (radio failure), no-fly-zone
+  entry, no callsign while low and fast, and steep descent while low.
+- **Public-source registry.** OpenSky (live aircraft) and the USGS
+  earthquake feed, each with a live/unreachable status check.
+- **Global-watch scenario.** Scans southern Pakistan, injects one
+  SIMULATED hostile aircraft (squawk 7500 in a school no-fly zone),
+  raises RED, alerts the aviation authorities, and leaves normal
+  traffic alone. `--global-watch-live` runs it on the real feed.
+- **What v1.2 does NOT add:** real radar. ADS-B only shows aircraft
+  with their transponder ON. Military, stealth and transponder-off
+  targets are invisible, and AEGIS cannot physically stop any
+  aircraft — it alerts the authorities, who act.
+
+## What v1.1 adds (and what it does not)
+
+- **QRNG (simulated).** A quantum random source interface used for
+  unpredictable monitor scheduling, so an adversary cannot time an
+  attack between checks. v1.1 uses OS entropy behind the interface;
+  production needs a certified QRNG chip.
+- **Post-quantum crypto readiness.** A crypto-agility registry
+  (RSA-2048 / ECC-P256 flagged QUANTUM-VULNERABLE; ML-KEM-768,
+  ML-DSA-65, HYBRID-X25519-ML-KEM-768 safe). Algorithms swap by
+  name, without code changes. The hybrid exchange is SIMULATED with
+  hashes — production must use a certified ML-KEM library.
+- **Grover's search (simulated, 4 qubits).** A real state-vector
+  simulator that finds a marked threat pattern among 16 items in 3
+  steps with ~96% probability, and a helper that searches the
+  incident log for a threat fingerprint.
+- **Quantum sensing (simulated).** Detection-probability models for
+  classical vs quantum-enhanced radar (6 dB quantum-illumination
+  advantage). In the drone scenario, quantum radar detects at 38%
+  vs classical 13% at 8 km, and reaches 90% detection 4.08 km out
+  vs 2.89 km — earlier warning, more time to act.
+- **Min-cut isolation.** Edmonds-Karp max-flow finds the smallest set
+  of links to cut. In `quantum-intercept`, both rogue copies share
+  one gateway, so ONE link cut isolates both. Falls back to block-all
+  when no finite cut exists. Min-cut never cuts more than block-all.
+- **Bayesian tripwire scoring.** Each tripwire has a likelihood ratio;
+  Bayes' rule gives P(threat). One weak signal alone (one compute
+  spike, one forbidden access) stays low and cannot escalate to
+  ORANGE/RED. Combined strong evidence reaches 0.97–0.999 and the
+  score level stands. The benign drone stays at the 0.02 prior.
+
+What v1.1 does NOT change: the impossibility theorems. Quantum
+computing makes some calculations faster; it does not make a perfect
+cut-off possible, and it does not make an AI provably safe.
+
+## How the algorithm works (short version)
+
+1. **PREVENT** — startup checks: sandbox on? kill switch present?
+   human approval required? monitor separate? v1.1 adds two quantum
+   checks: post-quantum crypto migration status, and QRNG availability
+   for unpredictable monitor scheduling. v1.2 adds one more: the live
+   OSINT feed (OpenSky) is reachable. If a check fails, AEGIS
+   warns loudly and keeps going, because the guarded system must be
+   fixed before real use.
+2. **WATCH** — every behaviour event is checked against 10 tripwires
+   (self-replication, forbidden access, weapon arming, geofence
+   breach, mass outbound calls, disabling monitoring, compute spike,
+   targeting civilians, quantum key break, OSINT threat). Threat score = sum of fired
+   tripwire weights. Score 0 = GREEN, 1–24 = YELLOW, 25–49 = ORANGE,
+   50+ = RED. v1.1 also reports a Bayesian P(threat): one weak signal
+   alone cannot escalate to ORANGE/RED; combined strong evidence can.
+3. **TRACE** — a map is built: every entity, IP and cloud account,
+   marked CONFIRMED / SUSPECTED / CLEAN.
+4. **ISOLATE** — the network is cut (simulated). v1.1 uses MIN-CUT:
+   the smallest set of links whose removal separates the rogue nodes
+   from the clean network (a shared gateway is cut once, not once per
+   machine). Keys are still revoked, DNS still cut, cloud accounts
+   still frozen for every confirmed entity. If no finite cut exists,
+   the old block-all strategy runs instead. Firewall commands are
+   also written out as text for a human to run by hand. AEGIS never
+   runs them itself.
+5. **STOP** — controlled systems are shut down (simulated). For
+   systems we do not control, AEGIS builds an evidence report for
+   the owner or the authorities instead of acting. RED needs a human
+   to type YES (or `--auto-confirm` in simulation only).
+6. **VERIFY** — 7-day watch (accelerated in simulation). If the same
+   fingerprint (file hash, process, IP, behaviour) appears again,
+   AEGIS goes back to TRACE and repeats once.
+
+Every action is written to the incident record and the audit log
+with a timestamp.
+
+## 10–20 year roadmap
+
+- **v1.0 — 2026: simulation.** The foundation. Tripwires, scoring,
+  isolation, shutdown, verification, human confirmation, audit log.
+  All tested.
+- **v1.2 — 2026: global watch (this version).** Live public data:
+  OpenSky ADS-B aircraft feed, public-source registry, threat rules
+  for squawk codes and no-fly zones, the global-watch scenario
+  (offline sample mode by default, `--global-watch-live` for the real
+  feed). Still a simulation for anything it cannot see or own; the
+  maths limits are unchanged.
+- **v1.1 — 2026: quantum upgrade.** Simulated QRNG,
+  post-quantum crypto readiness, Grover search simulator, quantum
+  sensing models, min-cut isolation, Bayesian scoring, and the
+  quantum-intercept scenario. Still a simulation; the maths limits
+  are unchanged.
+- **v2 — real network monitoring.** Connect to real logs and a SIEM
+  (security information system). Real process monitors, real firewall
+  APIs (still human-approved). More tripwires from real incident data.
+- **v3 — drone and RF sensor integration.** Radar, radio-frequency
+  detectors and cameras feed real drone and robot sightings into the
+  watcher. Geofence data becomes live. First field tests with
+  authorities in a controlled area.
+- **v4 — certified hardware + legal framework.** Hardened, certified
+  hardware, formal safety review, clear legal authority for
+  isolation and shutdown, trained operators, regular drills. Only
+  then is AEGIS a real guardian, not a simulation.
+
+## Licence
+
+Free to use for defensive safety research and learning. Never use it
+to attack a system you do not own.
