@@ -8,9 +8,11 @@ list of action records with mode "SIMULATED" - nothing on a real
 network is touched.
 
 `generate_firewall_commands()` writes out REAL iptables / nft command
-text for a human operator to read, check, and run by hand if they
-choose. AEGIS NEVER runs these commands itself. That is a deliberate
-safety rule: a machine must not reconfigure a firewall on its own.
+text, generated and logged by AEGIS. AEGIS NEVER runs these commands
+itself - that is still the rule. v1.4: the commands no longer need a
+human to approve them first. They are prepared, logged, and listed
+as "AEGIS prepared these; run them, or let the automated defence
+use them".
 """
 
 import datetime
@@ -153,15 +155,18 @@ def isolate_threat_map(threat_map, entities):
 
 
 def generate_firewall_commands(ips):
-    """Generate REAL firewall commands as TEXT for a human to approve.
+    """Generate REAL firewall commands as TEXT, prepared by AEGIS.
 
     Returns a list of command strings. These are NEVER executed by
-    AEGIS. A human operator must read them, check them, and run them
-    by hand. Both iptables and nft variants are given.
+    AEGIS. v1.4: no human approval is needed first - the commands
+    are generated, logged, and listed as "AEGIS prepared these; run
+    them, or let the automated defence use them". Both iptables and
+    nft variants are given.
     """
     commands = [
-        "# AEGIS firewall commands - HUMAN APPROVAL REQUIRED.",
-        "# AEGIS never runs these itself. Check each line, then run by hand.",
+        "# AEGIS firewall commands - prepared by AEGIS (v1.4).",
+        "# AEGIS never runs these itself. Run them, or let the "
+        "automated defence use them.",
     ]
     for ip in sorted(set(ips)):
         commands.append("iptables -A OUTPUT -d %s -j DROP  # block traffic TO %s" % (ip, ip))

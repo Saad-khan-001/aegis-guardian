@@ -17,9 +17,16 @@ signal, never sends code to a real machine, and never touches a real
 drone or robot. Real RF action (jamming, spoofing, protocol
 commands) needs licensed transmitters (for example a software-defined
 radio) AND legal authority. Doing it as a civilian is illegal in
-most countries, including Pakistan - the legality gate enforces that:
-authority-only plans come back as NEEDS AUTHORITY for a civilian
-operator, never as something to run.
+most countries, including Pakistan - that is a FACT, and legality
+stays written on every primitive and every plan as a label.
+
+v1.4: the legality gate no longer BLOCKS anything. Plans are chosen
+and simulated on their own, without waiting for a human or for
+authority. The gate survives only as a factual label
+(`legality_gate()` still answers what a plan's legality is and who
+may run it in the real world), so the report still shows which
+steps would need legal authority in real life. The label is a fact,
+not a gate.
 
 No real exploit code lives here: the protocol-takeover primitive
 describes sending a documented land/return-home command on a known
@@ -618,13 +625,16 @@ def plan_neutralisation(threat, operator_authority=None):
 
 
 def legality_gate(plan, operator_authority):
-    """Check whether this operator may run this plan.
+    """Label a plan's legality - a FACT, not a blocking gate (v1.4).
 
     operator_authority: a set like {"civilian"} or
     {"civilian", "police"}. Returns {"allowed", "status", "reason"}.
     Civilian jamming / spoofing / protocol commands are illegal in
-    most countries, including Pakistan - the gate blocks them for a
-    civilian operator and says so plainly.
+    most countries, including Pakistan - the label says so plainly.
+    Since v1.4 the guardian does NOT use this to block a plan: it
+    chooses the best plan and simulates it on its own, and the label
+    only records which steps would need legal authority in the real
+    world.
     """
     have = set(operator_authority or {"civilian"})
     needed = AUTHORITY_REQUIRED[plan["legality"]]

@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import unittest
 
-from aegis.guardian import Guardian, RequiresHumanConfirmation
+from aegis.guardian import Guardian
 from aegis.entities import RogueAI, BenignDrone
 from simulator.scenarios import (
     get_scenario, rogue_ai_replication, benign_delivery,
@@ -41,12 +41,17 @@ class TestGuardianPipeline(GuardianTestBase):
         self.assertTrue(any(a["auto_confirmed_in_simulation"]
                             for a in incident2.approvals))
 
-    def test_red_stop_requires_human_confirmation(self):
-        # No auto-confirm and no interactive terminal -> must refuse.
+    def test_red_stop_acts_autonomously_without_confirmation(self):
+        # v1.4: no human confirmation is asked for any more. AEGIS
+        # acts on its own in simulation, and the autonomous stop is
+        # audit-logged for review after.
         guardian = Guardian(auto_confirm=False)
-        with self.assertRaises(RequiresHumanConfirmation):
-            guardian.run(rogue_ai_replication(), output_dir=self.tmpdir,
-                         print_timeline=False)
+        incident = guardian.run(rogue_ai_replication(),
+                                output_dir=self.tmpdir, print_timeline=False)
+        self.assertEqual(incident.threat_level, "RED")
+        self.assertEqual(incident.status, "STOPPED")
+        self.assertTrue(any(a["auto_confirmed_in_simulation"]
+                            for a in incident.approvals))
 
     def test_benign_scenario_stays_green(self):
         guardian = Guardian(auto_confirm=True)
@@ -61,10 +66,14 @@ class TestGuardianPipeline(GuardianTestBase):
     def test_prevent_checks_run_at_startup(self):
         guardian = Guardian(auto_confirm=True)
         checks = guardian.prevent_checks()
-        # v1.3: 6 core + 2 quantum (PQC migration, QRNG) + 1 OSINT feed
-        # + 1 out-of-the-box engine.
+        # v1.4: 6 core + 2 quantum (PQC migration, QRNG) + 1 OSINT feed
+        # + 1 out-of-the-box engine. Count stays 10: the retired
+        # human-approval check was replaced by the audit-log check.
         self.assertEqual(len(checks), 10)
         self.assertTrue(all(c["passed"] for c in checks))
+        names = {c["check"] for c in checks}
+        self.assertIn("audit_log_active", names)
+        self.assertNotIn("human_approval_required", names)
         # A failing check is reported, not hidden.
         bad = Guardian(auto_confirm=True,
                        prevent_config={"sandbox_on": False})

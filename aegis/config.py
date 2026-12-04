@@ -6,8 +6,8 @@ are a starting point from the v1.0 design and should be reviewed
 with real incident data as the system grows.
 """
 
-VERSION = "1.3.0"
-CODENAME = "Out-of-the-Box Engine"
+VERSION = "1.4.0"
+CODENAME = "Autonomous Daily Watch"
 
 # ---------------------------------------------------------------------------
 # Tripwires (Phase 1 - WATCH)
@@ -115,7 +115,10 @@ LIKELIHOOD_RATIOS = {
 LEVEL_GREEN = "GREEN"    # score 0: nothing wrong
 LEVEL_YELLOW = "YELLOW"  # score 1-24: watch closely
 LEVEL_ORANGE = "ORANGE"  # score 25-49: confirmed problem, act now
-LEVEL_RED = "RED"        # score 50+: emergency, human must confirm shutdown
+LEVEL_RED = "RED"        # score 50+: emergency, AEGIS acts on its own
+                       # (v1.4: no human confirmation; every stop is
+                       # audit-logged for review after, not approval
+                       # before)
 
 ORANGE_MIN_SCORE = 25
 RED_MIN_SCORE = 50
@@ -139,7 +142,13 @@ RESPONSE_TARGETS = {
 PREVENT_CHECKS = [
     ("sandbox_on", "Sandbox is ON: the guarded AI has no direct internet."),
     ("kill_switch_present", "Kill switch is present and tested."),
-    ("human_approval_required", "Human approval is required for a RED shutdown."),
+    # v1.4: the human-approval gate is REMOVED. A RED shutdown no
+    # longer waits for a human: AEGIS acts on its own in simulation
+    # and the audit log records every autonomous stop (review-after,
+    # not approval-before). The check keeps its place so the PREVENT
+    # count stays the same.
+    ("audit_log_active", "Audit log records every autonomous stop "
+                         "(review-after, not approval-before)."),
     ("monitor_separate", "The monitor runs on a separate system the AI cannot touch."),
     ("access_limited", "Least access: the AI only has the tools it needs."),
     ("usage_limits_set", "Usage limits are set (compute, money and time per hour)."),

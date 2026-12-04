@@ -3,19 +3,22 @@
 
 Usage:
     python3 main.py --list-scenarios
-    python3 main.py --scenario rogue-ai-replication --auto-confirm
-    python3 main.py --scenario drone-swarm --auto-confirm
-    python3 main.py --scenario robot-dog --auto-confirm
+    python3 main.py --scenario rogue-ai-replication
+    python3 main.py --scenario drone-swarm
+    python3 main.py --scenario robot-dog
     python3 main.py --scenario benign-delivery
-    python3 main.py --scenario quantum-intercept --auto-confirm
-    python3 main.py --scenario global-watch --auto-confirm
-    python3 main.py --scenario rogue-drone-takeover --auto-confirm
-    python3 main.py --global-watch-live --auto-confirm
-    python3 main.py --all --auto-confirm
+    python3 main.py --scenario quantum-intercept
+    python3 main.py --scenario global-watch
+    python3 main.py --scenario rogue-drone-takeover
+    python3 main.py --scenario daily-watch
+    python3 main.py --global-watch-live
+    python3 main.py --daily-watch
+    python3 main.py --all
 
---auto-confirm is for SIMULATION ONLY. It records in the incident
-that the RED shutdown was auto-confirmed, not confirmed by a human.
-In real use a human must type YES.
+v1.4: AEGIS acts ON ITS OWN in simulation. No human confirmation is
+asked for any more -- every stop is written to the audit log for
+review after. --auto-confirm is RETIRED (kept only so old commands
+do not break); it changes nothing now.
 """
 
 import argparse
@@ -25,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from aegis import __version__, __codename__  # noqa: E402
+from aegis.threat_intel import run_daily_watch  # noqa: E402
 from simulator.scenarios import list_scenarios, global_watch  # noqa: E402
 from simulator.run_scenario import (  # noqa: E402
     run_scenario, run_scenario_object, run_all)
@@ -40,11 +44,19 @@ def main():
     parser.add_argument("--list-scenarios", action="store_true",
                         help="list all scenarios")
     parser.add_argument("--auto-confirm", action="store_true",
-                        help="SIMULATION ONLY: auto-confirm RED shutdowns")
+                        help="RETIRED in v1.4 (kept for compatibility): "
+                        "AEGIS acts on its own now; nothing waits for a "
+                        "confirmation any more")
     parser.add_argument("--global-watch-live", action="store_true",
                         help="run the global-watch scenario against the "
                         "REAL live OpenSky API (needs internet; falls "
                         "back to marked sample data if unreachable)")
+    parser.add_argument("--daily-watch", action="store_true",
+                        help="run the autonomous daily threat watch: "
+                        "fetch public threat sources (NVD, CISA KEV, "
+                        "The Hacker News, BleepingComputer), score new "
+                        "AI threats, add tripwires for HIGH/CRITICAL "
+                        "items, and write briefings/YYYY-MM-DD.md")
     args = parser.parse_args()
 
     if args.list_scenarios:
@@ -58,6 +70,29 @@ def main():
               "(public ADS-B data)...")
         run_scenario_object(global_watch(live=True),
                             auto_confirm=args.auto_confirm)
+        return 0
+
+    if args.daily_watch:
+        project_root = os.path.dirname(os.path.abspath(__file__))
+        print("AEGIS daily watch: reading new AI threats on its own...")
+        summary = run_daily_watch(project_root)
+        print("Sources:")
+        for name, st in summary["sources"].items():
+            if st["status"] == "live":
+                print("  %-18s LIVE - %d items fetched"
+                      % (name, st["fetched"]))
+            else:
+                print("  %-18s OFFLINE - %s"
+                      % (name, st["error"] or "unreachable"))
+        print("New threats: %d" % len(summary["new_items"]))
+        for item in summary["new_items"]:
+            print("  [%s] score %d - %s (%s)"
+                  % (item["severity"], item["score"], item["title"],
+                     item["source"]))
+        print("Tripwires added automatically: %s"
+              % (", ".join(summary["tripwires_added"]) or "none"))
+        print("Briefing: %s" % summary["briefing_path"])
+        print("Findings: %s" % summary["threats_path"])
         return 0
 
     if args.all:

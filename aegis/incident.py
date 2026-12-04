@@ -1,9 +1,14 @@
 """Incident record: everything about one incident, in one place.
 
 Every action AEGIS takes is written here with a timestamp, so a
-human can later check exactly what happened, why, and who approved
-it. The record is saved as JSON (for machines) and as plain text
-(for humans). Nothing is ever deleted from an incident record.
+human can later check exactly what happened and why. The record is
+saved as JSON (for machines) and as plain text (for humans).
+Nothing is ever deleted from an incident record.
+
+v1.4: AEGIS acts on its own - the "approvals" list is now the
+autonomous-decision log (review-after, not approval-before). Old
+records keep their human approvals; new ones record autonomous
+actions by AEGIS.
 """
 
 import datetime
@@ -144,7 +149,7 @@ class Incident:
                     if not p["gate"]["allowed"]:
                         lines.append("         %s" % p["gate"]["reason"])
                 if t["chosen_plan"]:
-                    lines.append("    CHOSEN (authorised): %s"
+                    lines.append("    CHOSEN (autonomous, SIMULATED): %s"
                                  % t["chosen_plan"])
                     lines.append("    %s" % t.get(
                         "borrowed_hands",
@@ -160,17 +165,20 @@ class Incident:
                         lines.append("      " + step)
                     lines.append("    %s" % t["simulation"]["outcome"])
                 else:
-                    lines.append("    NO EXECUTABLE PLAN for this operator - "
-                                 "all plans NEED AUTHORITY.")
+                    lines.append("    No plan chosen - no neutralisation "
+                                 "primitive applies to this kind.")
         lines.append("")
         lines.append("Actions taken (%d):" % len(self.actions))
         for a in self.actions:
             lines.append("  [%s] %s %s (%s) - %s" % (
                 a["phase"], a["action"], a["target"], a["mode"], a["detail"]))
         lines.append("")
-        lines.append("Human approvals (%d):" % len(self.approvals))
+        lines.append("Autonomous decisions (%d) - review-after audit trail:"
+                     % len(self.approvals))
         for ap in self.approvals:
-            auto = " (auto-confirmed in simulation)" if ap["auto_confirmed_in_simulation"] else ""
+            auto = (" (autonomous action by AEGIS, review after)"
+                    if ap["auto_confirmed_in_simulation"] else
+                    " (human approval, pre-v1.4)")
             lines.append("  - %s by %s%s" % (ap["what"], ap["by"], auto))
         lines.append("")
         lines.append("Verify results:")

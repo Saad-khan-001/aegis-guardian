@@ -6,19 +6,18 @@ Order (exactly as in the design document):
     Phase 2 TRACE   - build the threat map.
     Phase 3 ISOLATE - cut the network (simulated).
     Phase 4 STOP    - shut down what we control; evidence report for
-                      what we do not. RED needs a human to confirm.
+                      what we do not. AEGIS acts ON ITS OWN.
     Phase 5 VERIFY  - 7-day watch. If the threat reappears, go back
                       to TRACE and repeat once, then report.
 
-Human-in-the-loop rule: a RED-level STOP is never done by the machine
-alone. With --auto-confirm (simulation only) the guardian records
-that the confirmation was automatic. Without it, in an interactive
-terminal it asks the human to type YES; in a non-interactive run it
-refuses and raises RequiresHumanConfirmation.
+Autonomous action (v1.4): AEGIS no longer asks a human first. A
+RED-level STOP is done by the machine alone, in simulation, and
+every autonomous stop is written to the audit log for review AFTER
+(review-after, not approval-before). The old human-confirmation
+gate (RequiresHumanConfirmation / confirm_red_stop) is retired.
 """
 
 import datetime
-import sys
 
 from aegis import config
 from aegis.config import LEVEL_GREEN, LEVEL_RED, PREVENT_CHECKS
@@ -40,10 +39,6 @@ from aegis.outofthebox import (
 )
 
 
-class RequiresHumanConfirmation(Exception):
-    """Raised when a RED stop needs a human and none is available."""
-
-
 class Guardian:
     def __init__(self, prevent_config=None, auto_confirm=False,
                  operator="human-operator", audit_log=None,
@@ -51,10 +46,14 @@ class Guardian:
         """prevent_config: dict of check name -> True/False.
         Missing checks default to True (safe system).
         audit_log: path of the audit log file, or None for no file.
+        auto_confirm: RETIRED in v1.4 (kept so old callers do not
+        break). AEGIS acts on its own now; nothing waits for a
+        confirmation, automatic or human.
         operator_authority: set of authorities this operator holds,
-        e.g. {"civilian"} or {"civilian", "police"}. It decides
-        which out-of-the-box plans may be run (v1.3): authority-only
-        plans are NEEDS AUTHORITY for a civilian operator."""
+        e.g. {"civilian"} or {"civilian", "police"}. It only tunes
+        the out-of-the-box plan RANKING (an authorised operator pays
+        no legality penalty); it no longer gates any plan - legality
+        is a factual label, not a block."""
         self.prevent_config = dict(prevent_config or {})
         self.auto_confirm = auto_confirm
         self.operator = operator
@@ -172,30 +171,23 @@ class Guardian:
                        r_quantum, r_classical),
         }
 
-    # -- Human confirmation -------------------------------------------------
-    def confirm_red_stop(self, incident):
-        """Get human confirmation for a RED stop.
+    # -- Autonomous action (v1.4) ---------------------------------------
+    def record_autonomous_stop(self, incident):
+        """Record that AEGIS decided a stop on its own.
 
-        Returns True if confirmed. Raises RequiresHumanConfirmation
-        when no human can be reached.
+        v1.4: no human is asked first. The decision is written to the
+        incident and to the audit log for review AFTER (review-after,
+        not approval-before). Returns True.
         """
-        if self.auto_confirm:
-            incident.add_approval(
-                "RED-level shutdown", self.operator, auto=True)
-            return True
-        if sys.stdin.isatty():
-            print("\n!! RED THREAT LEVEL - HUMAN CONFIRMATION REQUIRED !!")
-            print("AEGIS will shut down the confirmed threats.")
-            answer = input("Type YES to confirm the shutdown: ").strip()
-            if answer.upper() == "YES":
-                incident.add_approval("RED-level shutdown", self.operator)
-                return True
-            raise RequiresHumanConfirmation(
-                "Human did not confirm the RED shutdown. Stopping here.")
-        raise RequiresHumanConfirmation(
-            "RED stop needs a human, but this run is not interactive. "
-            "Re-run with --auto-confirm (simulation only) or confirm "
-            "interactively.")
+        incident.add_approval(
+            "%s-level shutdown - autonomous action by AEGIS "
+            "(v1.4, review after)" % incident.threat_level,
+            self.operator, auto=True)
+        self._audit("AUTONOMOUS STOP incident=%s level=%s score=%d "
+                    "(no human confirmation - v1.4, review after)"
+                    % (incident.id, incident.threat_level,
+                       incident.threat_score))
+        return True
 
     # -- The master loop ------------------------------------------------------
     def run(self, scenario, output_dir="incidents", print_timeline=True):
@@ -311,7 +303,7 @@ class Guardian:
             log("ISOLATE", "%s %s" % (a["action"], a["target"]))
         ips = [n["id"] for n in threat_map["nodes"] if n["kind"] == "ip"]
         if ips:
-            say("\n  Firewall commands for human approval (NOT executed):")
+            say("\n  Firewall commands prepared by AEGIS (NOT executed):")
             for cmd in generate_firewall_commands(ips):
                 say("    " + cmd)
 
@@ -330,17 +322,14 @@ class Guardian:
                 % (record["legacy_algorithm"], record["migrated_to"],
                    record["control_server"]))
 
-        # Phase 4 - STOP (human confirmation for RED)
+        # Phase 4 - STOP (v1.4: AEGIS acts on its own; the decision
+        # is audit-logged for review after, not approved before)
         say("\n[STOP] Shutting down confirmed threats...")
         if incident.threat_level == LEVEL_RED:
-            say("  Threat level is RED: human confirmation is required.")
-            self.confirm_red_stop(incident)
-        else:
-            incident.add_approval(
-                "ORANGE-level shutdown (no RED confirmation needed)",
-                self.operator, auto=self.auto_confirm)
-        results = stop_all(scenario.entities, evaluations, threat_map,
-                           human_confirmed=True)
+            say("  Threat level is RED: AEGIS acts on its own "
+                "(v1.4 - autonomous stop, audit-logged).")
+        self.record_autonomous_stop(incident)
+        results = stop_all(scenario.entities, evaluations, threat_map)
         for res in results:
             incident.add_actions(res["actions"])
             for a in res["actions"]:
@@ -364,11 +353,14 @@ class Guardian:
         # (done above) - a cut-off AI cannot spread, copy, or act.
         # A physical machine needs a plan AND authorised hands: the
         # engine only PLANS and SIMULATES (it transmits nothing and
-        # touches no real machine). The best AUTHORISED plan is
-        # simulated; authority-only plans are shown as NEEDS AUTHORITY.
-        # v1.3: the scenario may state which authorities are on site
-        # (e.g. a police counter-drone unit). That decides which
-        # plans are EXECUTABLE; the rest are NEEDS AUTHORITY.
+        # touches no real machine). v1.4: the BEST-RANKED plan is
+        # chosen and simulated on its own - the legality label is a
+        # FACT, not a gate. Authority-only plans are still labelled
+        # NEEDS AUTHORITY, so the report shows which steps would need
+        # legal authority in the real world.
+        # The scenario may state which authorities are on site (e.g.
+        # a police counter-drone unit). That only tunes the plan
+        # RANKING now; it no longer decides what may be chosen.
         authority = set(getattr(scenario, "operator_authority", None)
                         or self.operator_authority)
         ev_by_id = {ev["entity"]: ev for ev in evaluations}
@@ -392,8 +384,10 @@ class Guardian:
             for plan in plans:
                 gate = legality_gate(plan, authority)
                 gated.append(dict(plan, gate=gate))
-            executable = [p for p in gated if p["gate"]["allowed"]]
-            chosen = executable[0] if executable else None
+            # v1.4: the BEST-RANKED plan is chosen, whatever its
+            # legality label says. The label is a fact for the
+            # report, not a gate that blocks the choice.
+            chosen = gated[0] if gated else None
             simulation = (simulate_plan(chosen, threat)
                           if chosen is not None else None)
             record = {
@@ -450,18 +444,24 @@ class Guardian:
                 say("       %s" % p["reason"])
                 if not p["gate"]["allowed"]:
                     say("       %s" % p["gate"]["reason"])
-            # Always show the best ruled-out plan too, even when it
-            # is not in the top 5: the report must show what was
-            # ruled out and why.
+            # The label is a fact, not a gate: plans that need
+            # authority in the real world are still labelled so, and
+            # the best such plan is shown too, even when it is not
+            # in the top 5 - the report must show what the label
+            # says and why.
             shown = gated[:5]
             blocked = [p for p in gated if not p["gate"]["allowed"]]
             if blocked and blocked[0] not in shown:
                 b = blocked[0]
-                say("  [%s] score %.1f - %s (ruled out)"
+                say("  [%s] score %.1f - %s (labelled, not blocked)"
                     % (b["gate"]["status"], b["score"], b["name"]))
                 say("       %s" % b["gate"]["reason"])
             if chosen is not None:
-                say("  CHOSEN (authorised): %s" % chosen["name"])
+                say("  CHOSEN (autonomous, SIMULATED): %s" % chosen["name"])
+                if not chosen["gate"]["allowed"]:
+                    say("  Legality label: %s - in the real world this "
+                        "step needs legal authority (fact, not a gate)."
+                        % chosen["gate"]["status"])
                 say("  %s" % borrowed_hands_for(chosen))
                 sr = record["self_reliance"]
                 say("  Done by AEGIS itself: %s"
@@ -486,24 +486,10 @@ class Guardian:
                     "detail": "Plan '%s' simulated: %s"
                               % (chosen["name"], simulation["outcome"]),
                 }])
-            else:
-                say("  NO EXECUTABLE PLAN for this operator: every plan "
-                    "NEEDS AUTHORITY. The evidence report above goes to "
-                    "the authorities - they decide.")
-                log("OUTOFTHEBOX", "%s: no executable plan, needs authority"
-                    % entity.id)
-                incident.add_actions([{
-                    "time": datetime.datetime.now(
-                        datetime.timezone.utc).isoformat(),
-                    "phase": "OUTOFTHEBOX",
-                    "action": "neutralisation_plan_needs_authority",
-                    "target": entity.id,
-                    "mode": "SIMULATED",
-                    "status": "done",
-                    "detail": "All ranked plans need authority this "
-                              "operator does not hold; evidence report "
-                              "sent to the authorities instead.",
-                }])
+            # (chosen is always set when any plan exists: v1.4 has no
+            # blocking gate, so there is no "no executable plan" case
+            # any more. When no primitive applies at all, the loop
+            # already continued above.)
         if ootb_threats:
             incident.out_of_the_box = {"threats": ootb_threats}
 
@@ -529,8 +515,7 @@ class Guardian:
             threat_map2 = build_threat_map(scenario.entities, evaluations)
             actions2 = isolate_threat_map(threat_map2, scenario.entities)
             incident.add_actions(actions2)
-            results2 = stop_all(scenario.entities, evaluations, threat_map2,
-                                human_confirmed=True)
+            results2 = stop_all(scenario.entities, evaluations, threat_map2)
             for res in results2:
                 incident.add_actions(res["actions"])
             verify2 = verify_all(scenario.entities, [])

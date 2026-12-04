@@ -9,15 +9,44 @@ from simulator.scenarios import list_scenarios, get_scenario
 
 
 class TestScenarios(unittest.TestCase):
-    def test_all_seven_scenarios_defined(self):
-        # v1.3 added rogue-drone-takeover as the 7th scenario.
+    def test_all_eight_scenarios_defined(self):
+        # v1.4 added daily-watch as the 8th scenario.
         names = list_scenarios()
-        self.assertEqual(len(names), 7)
+        self.assertEqual(len(names), 8)
         for expected in ("rogue-ai-replication", "drone-swarm",
                          "robot-dog", "benign-delivery",
                          "quantum-intercept", "global-watch",
-                         "rogue-drone-takeover"):
+                         "rogue-drone-takeover", "daily-watch"):
             self.assertIn(expected, names)
+
+    def test_daily_watch_adds_tripwire_and_stops_agent(self):
+        import tempfile, shutil
+        from aegis import config
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scenario = get_scenario("daily-watch")
+            # The simulated feed: 1 CRITICAL, 1 MEDIUM, 1 LOW.
+            intel = scenario.intel
+            self.assertEqual(len(intel["items"]), 3)
+            self.assertEqual(intel["items"][0]["severity"], "CRITICAL")
+            self.assertEqual(intel["items"][1]["severity"], "MEDIUM")
+            self.assertEqual(intel["items"][2]["severity"], "LOW")
+            # Only the CRITICAL item became a tripwire, on its own.
+            self.assertEqual(intel["tripwires_added"],
+                             ["INTEL_PROMPT_INJECTION"])
+            self.assertIn("INTEL_PROMPT_INJECTION", config.TRIPWIRES)
+            guardian = Guardian(auto_confirm=False)
+            incident = guardian.run(scenario, output_dir=tmpdir,
+                                    print_timeline=False)
+            self.assertEqual(incident.threat_level, "RED")
+            self.assertEqual(incident.status, "STOPPED")
+            self.assertIn("INTEL_PROMPT_INJECTION",
+                          incident.evaluations[0]["fired"])
+            # No human was asked: the stop was autonomous.
+            self.assertTrue(any(a["auto_confirmed_in_simulation"]
+                                for a in incident.approvals))
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
     def test_quantum_intercept_reaches_red(self):
         from aegis.watcher import evaluate_all, highest_level

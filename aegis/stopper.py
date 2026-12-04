@@ -13,8 +13,9 @@ Two cases, and they are very different:
       or the authorities, so THEY can stop it under their own rules.
       Hacking into a machine that is not yours is illegal and wrong.
 
-A RED-level stop needs a human to confirm first. The guardian asks
-for that confirmation; this module only records whether it was given.
+v1.4: AEGIS acts ON ITS OWN. A RED-level stop no longer waits for a
+human to confirm first - the guardian acts in simulation and every
+stop is written to the audit log (review-after, not approval-before).
 """
 
 import datetime
@@ -117,16 +118,14 @@ def stop_entity(entity, evaluation, threat_map):
     return {"actions": actions, "evidence_report": None}
 
 
-def stop_all(entities, evaluations, threat_map, human_confirmed):
-    """Stop every CONFIRMED entity. `human_confirmed` must be True.
+def stop_all(entities, evaluations, threat_map):
+    """Stop every CONFIRMED entity.
 
-    Raises ValueError if a human has not confirmed - the caller
-    (guardian) is responsible for asking the human first.
+    v1.4: no human confirmation is needed or asked for. AEGIS acts
+    on its own in simulation; the guardian writes every stop to the
+    audit log so a human can review it AFTER (review-after, not
+    approval-before).
     """
-    if not human_confirmed:
-        raise ValueError(
-            "STOP refused: no human confirmation recorded. "
-            "A machine must never decide a shutdown alone.")
     by_id = {ev["entity"]: ev for ev in evaluations}
     results = []
     for entity in entities:

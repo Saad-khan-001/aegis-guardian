@@ -1,0 +1,527 @@
+"""Daily autonomous threat reading - v1.4 "Autonomous Daily Watch".
+
+AEGIS reads NEW AI threats every day ON ITS OWN, without any help
+from a human. It fetches public, no-key, no-sign-in sources, scores
+each item for AI / autonomous-agent danger, dedupes by URL, stores
+what it has seen, and automatically adds a tripwire to the watcher
+for every HIGH or CRITICAL new item - no human approval, just an
+audit log entry (review-after, not approval-before).
+
+Sources (public only, no keys, no sign-ins, no payments):
+- NVD CVE API 2.0 - CVEs modified in the last 2 days.
+- CISA Known Exploited Vulnerabilities - entries added in the
+  last 7 days.
+- The Hacker News RSS feed - items published in the last 3 days.
+- BleepingComputer RSS feed - items published in the last 3 days.
+
+DROPPED source: GitHub Advisory Database (api.github.com/advisories).
+It was tested live on 4 Dec 2026 and answered 403 "API rate limit
+exceeded" - the shared egress IP of this machine had already used
+its whole unauthenticated quota (60 requests/hour, remaining 0).
+Authenticated requests would work, but AEGIS uses no keys by
+design, so the source is dropped from the daily watch. If the quota
+is ever free again it can be re-added; the daily briefing says so.
+
+HONEST LIMITS:
+- A source that cannot be reached is marked OFFLINE in the
+  briefing. AEGIS never fakes live data and never invents a threat.
+- Scores come from keyword matching on public titles and
+  descriptions, not from a human analyst. A HIGH score means "look
+  at this", not "this will hurt you".
+- NVD without a key allows 5 requests per 30 seconds; the daily
+  watch makes ONE NVD request per run, so it stays inside the limit.
+- Everything is read-only: AEGIS fetches and reads. It sends
+  nothing, signs in nowhere, and pays nothing.
+
+Standard library only (urllib, json, re, xml, datetime).
+"""
+
+import datetime
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+
+from aegis import config
+
+USER_AGENT = "AEGIS-threat-watch/1.4 (defensive research, no key)"
+
+NVD_URL = ("https://services.nvd.nist.gov/rest/json/cves/2.0"
+           "?lastModStartDate={start}&lastModEndDate={end}"
+           "&resultsPerPage=50")
+CISA_KEV_URL = ("https://www.cisa.gov/sites/default/files/feeds/"
+                "known_exploited_vulnerabilities.json")
+THN_RSS_URL = "https://thehackernews.com/feeds/posts/default"
+BC_RSS_URL = "https://www.bleepingcomputer.com/feed/"
+
+# How far back each source is read (days). The daily watch wants NEW
+# threats, not the whole archive.
+NVD_WINDOW_DAYS = 2
+CISA_WINDOW_DAYS = 7
+RSS_WINDOW_DAYS = 3
+
+# ---------------------------------------------------------------------------
+# Keyword scoring. Each phrase carries a weight; an item's score is the
+# sum of the weights of the DIFFERENT phrases it matches (each phrase
+# counts once per item), capped at 100. Matching is case-insensitive
+# and uses word boundaries, so "said" never matches "ai" and
+# "agent" never matches "agency".
+# ---------------------------------------------------------------------------
+KEYWORDS = [
+    ("prompt injection", 40),
+    ("autonomous agent", 40),
+    ("agent hijack", 40),
+    ("rogue ai", 40),
+    ("model theft", 35),
+    ("jailbreak", 35),
+    ("ai agent", 30),
+    ("large language model", 30),
+    ("model context protocol", 30),
+    ("mcp", 30),
+    ("deepfake", 25),
+    ("voice cloning", 25),
+    ("llm", 25),
+    ("drone swarm", 20),
+    ("autonomous drone", 20),
+    ("artificial intelligence", 15),
+    ("ai-powered", 15),
+    ("chatgpt", 15),
+    ("drone", 15),
+    ("autonomous", 15),
+    ("machine learning", 10),
+    ("chatbot", 10),
+    ("copilot", 10),
+    ("prompt", 10),
+    ("agent", 10),
+]
+
+_KEYWORD_PATTERNS = [
+    (phrase, weight, re.compile(r"\b" + re.escape(phrase) + r"\b",
+                                re.IGNORECASE))
+    for phrase, weight in KEYWORDS
+]
+
+# A HIGH or CRITICAL item automatically becomes a tripwire.
+AUTO_TRIPWIRE_MIN_SCORE = 40
+
+
+def score_text(title, summary):
+    """Score one item. Returns (score 0-100, [matched phrases]).
+
+    The matched list is best-weight first, so the first entry is the
+    strongest signal - the auto-tripwire is named after it.
+    """
+    text = "%s\n%s" % (title or "", summary or "")
+    matched = []
+    score = 0
+    for phrase, weight, pattern in _KEYWORD_PATTERNS:
+        if pattern.search(text):
+            matched.append((phrase, weight))
+            score += weight
+    matched.sort(key=lambda p: (-p[1], p[0]))
+    return min(100, score), [p[0] for p in matched]
+
+
+def severity_for_score(score):
+    """CRITICAL >= 70, HIGH >= 40, MEDIUM >= 20, else LOW."""
+    if score >= 70:
+        return "CRITICAL"
+    if score >= 40:
+        return "HIGH"
+    if score >= 20:
+        return "MEDIUM"
+    return "LOW"
+
+
+def _new_item(source, title, url, summary, published):
+    score, matched = score_text(title, summary)
+    return {
+        "source": source,
+        "title": title,
+        "url": url,
+        "summary": summary,
+        "published": published,
+        "score": score,
+        "severity": severity_for_score(score),
+        "matched_keywords": matched,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Fetching (urllib, no keys). `fetcher` is an injectable callable
+# url -> bytes, so tests can feed fake data without the network.
+# ---------------------------------------------------------------------------
+def default_fetcher(url, timeout=20):
+    """Fetch one URL. Returns bytes. Raises on any failure."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _fetch(fetcher, url):
+    fetch = fetcher or default_fetcher
+    return fetch(url)
+
+
+# ---------------------------------------------------------------------------
+# Parsers: each takes raw bytes and returns a list of item dicts.
+# ---------------------------------------------------------------------------
+def parse_nvd(raw):
+    """Parse an NVD CVE API 2.0 response."""
+    data = json.loads(raw.decode("utf-8"))
+    items = []
+    for entry in data.get("vulnerabilities", []):
+        cve = entry.get("cve", {})
+        cve_id = cve.get("id", "")
+        descriptions = cve.get("descriptions", [])
+        english = [d.get("value", "") for d in descriptions
+                   if d.get("lang") == "en"]
+        desc = english[0] if english else ""
+        items.append(_new_item(
+            "NVD",
+            "%s: %s" % (cve_id, desc[:160]) if desc else cve_id,
+            "https://nvd.nist.gov/vuln/detail/%s" % cve_id,
+            desc,
+            cve.get("lastModified", "")))
+    return items
+
+
+def parse_cisa_kev(raw, window_days=CISA_WINDOW_DAYS, now=None):
+    """Parse the CISA Known Exploited Vulnerabilities JSON.
+
+    Only entries added in the last `window_days` count as new.
+    """
+    data = json.loads(raw.decode("utf-8"))
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    cutoff = now - datetime.timedelta(days=window_days)
+    items = []
+    for vuln in data.get("vulnerabilities", []):
+        added = vuln.get("dateAdded", "")
+        try:
+            added_dt = datetime.datetime.strptime(
+                added, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+        except (ValueError, TypeError):
+            added_dt = None
+        if added_dt is not None and added_dt < cutoff:
+            continue
+        cve_id = vuln.get("cveID", "")
+        name = vuln.get("vulnerabilityName", "")
+        product = "%s %s" % (vuln.get("vendorProject", ""),
+                             vuln.get("product", ""))
+        items.append(_new_item(
+            "CISA KEV",
+            "%s: %s (%s)" % (cve_id, name, product.strip()),
+            "https://nvd.nist.gov/vuln/detail/%s" % cve_id,
+            vuln.get("shortDescription", ""),
+            added))
+    return items
+
+
+def _strip_html(text):
+    """Remove HTML tags from an RSS description (plain text only)."""
+    text = re.sub(r"<[^>]+>", " ", text or "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def parse_rss(raw, source, window_days=RSS_WINDOW_DAYS, now=None):
+    """Parse an RSS 2.0 feed (stdlib xml only).
+
+    Only items published in the last `window_days` count as new.
+    Items with no readable date are kept (the feed itself is fresh).
+    """
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    cutoff = now - datetime.timedelta(days=window_days)
+    root = ET.fromstring(raw.decode("utf-8"))
+    items = []
+    for entry in root.iter("item"):
+        title = (entry.findtext("title") or "").strip()
+        link = (entry.findtext("link") or "").strip()
+        desc = _strip_html(entry.findtext("description") or "")
+        pub = (entry.findtext("pubDate") or "").strip()
+        if pub:
+            try:
+                from email.utils import parsedate_to_datetime
+                pub_dt = parsedate_to_datetime(pub)
+                if pub_dt.tzinfo is None:
+                    pub_dt = pub_dt.replace(tzinfo=datetime.timezone.utc)
+                if pub_dt < cutoff:
+                    continue
+            except (ValueError, TypeError):
+                pass
+        if not title or not link:
+            continue
+        items.append(_new_item(source, title, link, desc, pub))
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Sources: (name, url builder, parser). NVD needs a date window, so
+# its URL is built per run.
+# ---------------------------------------------------------------------------
+def _nvd_url():
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start = (now - datetime.timedelta(days=NVD_WINDOW_DAYS)).strftime(
+        "%Y-%m-%dT%H:%M:%S.000Z")
+    end = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return NVD_URL.format(start=start, end=end)
+
+
+SOURCES = [
+    ("NVD", _nvd_url, parse_nvd),
+    ("CISA KEV", lambda: CISA_KEV_URL,
+     lambda raw: parse_cisa_kev(raw)),
+    ("The Hacker News", lambda: THN_RSS_URL,
+     lambda raw: parse_rss(raw, "The Hacker News")),
+    ("BleepingComputer", lambda: BC_RSS_URL,
+     lambda raw: parse_rss(raw, "BleepingComputer")),
+]
+
+
+def fetch_all_sources(fetcher=None):
+    """Fetch every source. Returns {"items", "sources"}.
+
+    items: deduped by URL (highest score wins), best score first.
+    sources: {name: {"status": "live"/"offline", "fetched": n,
+    "error": str or None}}. A failed source is OFFLINE - never
+    faked, never silently skipped.
+    """
+    by_url = {}
+    statuses = {}
+    for name, url_fn, parser in SOURCES:
+        try:
+            raw = _fetch(fetcher, url_fn())
+            parsed = parser(raw)
+            statuses[name] = {"status": "live", "fetched": len(parsed),
+                              "error": None}
+            for item in parsed:
+                old = by_url.get(item["url"])
+                if old is None or item["score"] > old["score"]:
+                    by_url[item["url"]] = item
+        except Exception as exc:  # noqa: BLE001 - any fetch/parse failure
+            statuses[name] = {"status": "offline", "fetched": 0,
+                              "error": "%s: %s" % (type(exc).__name__, exc)}
+    items = sorted(by_url.values(), key=lambda i: (-i["score"], i["title"]))
+    return {"items": items, "sources": statuses}
+
+
+# ---------------------------------------------------------------------------
+# Auto-tripwires: a HIGH/CRITICAL item becomes a watcher tripwire.
+# The watcher reads config.TRIPWIRES / EVENT_TO_TRIPWIRE /
+# LIKELIHOOD_RATIOS by reference, so mutating those dicts in place
+# makes the new tripwire live immediately, in this process.
+# Registration is idempotent: re-registering the same name updates
+# it instead of duplicating it.
+# ---------------------------------------------------------------------------
+def _tripwire_name_for(keyword):
+    clean = re.sub(r"[^A-Z0-9]+", "_", keyword.upper()).strip("_")
+    return "INTEL_" + clean
+
+
+def register_auto_tripwire(item):
+    """Add a tripwire for a HIGH/CRITICAL item. Returns its name, or
+    None when the item is not dangerous enough. No human approval:
+    the registration is logged by the caller (review-after)."""
+    if item["score"] < AUTO_TRIPWIRE_MIN_SCORE:
+        return None
+    keyword = item["matched_keywords"][0] if item["matched_keywords"] \
+        else "threat intel"
+    name = _tripwire_name_for(keyword)
+    event = "intel_" + name[len("INTEL_"):].lower()
+    weight = 40 if item["score"] >= 70 else 30
+    description = (
+        "Threat-intel keyword '%s' (score %d, %s) from %s: %s"
+        % (keyword, item["score"], item["severity"], item["source"],
+           item["title"][:120]))
+    config.TRIPWIRES[name] = {
+        "event": event,
+        "weight": weight,
+        "description": description,
+    }
+    config.EVENT_TO_TRIPWIRE[event] = name
+    config.LIKELIHOOD_RATIOS[name] = 15
+    return name
+
+
+def load_persisted_tripwires(threats):
+    """Re-register tripwires saved in threats.json (from past runs)."""
+    names = []
+    for name, record in (threats.get("tripwires") or {}).items():
+        config.TRIPWIRES[name] = {
+            "event": record["event"],
+            "weight": record["weight"],
+            "description": record["description"],
+        }
+        config.EVENT_TO_TRIPWIRE[record["event"]] = name
+        config.LIKELIHOOD_RATIOS[name] = 15
+        names.append(name)
+    return names
+
+
+# ---------------------------------------------------------------------------
+# Storage: threats.json (seen items + tripwires) at the project root.
+# Runtime output - never committed (see .gitignore).
+# ---------------------------------------------------------------------------
+def threats_path(project_root):
+    return os.path.join(project_root, "threats.json")
+
+
+def load_threats(project_root):
+    """Load threats.json, or an empty store when it does not exist."""
+    path = threats_path(project_root)
+    if not os.path.exists(path):
+        return {"updated_at": "", "seen": {}, "tripwires": {}}
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_threats(project_root, store):
+    """Write threats.json (sorted keys, so diffs stay readable)."""
+    path = threats_path(project_root)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(store, f, indent=2, sort_keys=True)
+
+
+# ---------------------------------------------------------------------------
+# The daily watch: fetch, score, dedupe, auto-tripwire, brief.
+# ---------------------------------------------------------------------------
+def briefings_dir(project_root):
+    return os.path.join(project_root, "briefings")
+
+
+def write_briefing(project_root, briefing):
+    """Write briefings/YYYY-MM-DD.md. Returns the path."""
+    day = briefing["date"]
+    directory = briefings_dir(project_root)
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, "%s.md" % day)
+    lines = [
+        "# AEGIS Daily Threat Briefing - %s" % day,
+        "",
+        "AEGIS read new AI threats on its own today. No human helped.",
+        "",
+        "## Sources checked",
+        "",
+    ]
+    for name, st in briefing["sources"].items():
+        if st["status"] == "live":
+            lines.append("- %s: LIVE - %d items fetched"
+                         % (name, st["fetched"]))
+        else:
+            lines.append("- %s: OFFLINE - %s"
+                         % (name, st["error"] or "unreachable"))
+    lines.append("")
+    lines.append("DROPPED source: GitHub Advisory Database - unauthenticated "
+                 "requests from this machine are rate-limited to 0 by the "
+                 "shared egress IP (60/hour quota already used). AEGIS uses "
+                 "no keys by design, so the source stays dropped until the "
+                 "quota is free.")
+    lines.append("")
+    lines.append("## New threats (%d)" % len(briefing["new_items"]))
+    lines.append("")
+    if briefing["new_items"]:
+        for item in briefing["new_items"]:
+            lines.append("- [%s] score %d - %s (%s)"
+                         % (item["severity"], item["score"],
+                            item["title"], item["source"]))
+            lines.append("  %s" % item["url"])
+            if item["matched_keywords"]:
+                lines.append("  Keywords: %s"
+                             % ", ".join(item["matched_keywords"]))
+    else:
+        lines.append("No new threats today.")
+    lines.append("")
+    lines.append("## Tripwires added automatically (%d)"
+                 % len(briefing["tripwires_added"]))
+    lines.append("")
+    for name in briefing["tripwires_added"]:
+        lines.append("- %s" % name)
+    if not briefing["tripwires_added"]:
+        lines.append("None - no HIGH or CRITICAL new item today.")
+    lines.append("")
+    lines.append("## What AEGIS did on its own")
+    lines.append("")
+    lines.append("- Fetched %d public sources, scored every item, "
+                 "deduped by URL." % len(briefing["sources"]))
+    lines.append("- Found %d new items it had not seen before."
+                 % len(briefing["new_items"]))
+    lines.append("- Added %d tripwire(s) to the watcher, with no human "
+                 "approval; every addition is in threats.json for review."
+                 % len(briefing["tripwires_added"]))
+    lines.append("- Saved all findings to threats.json.")
+    lines.append("")
+    lines.append("## Honest note")
+    lines.append("")
+    lines.append("Sources marked OFFLINE were not reached - nothing from "
+                 "them is in this briefing. Scores come from keyword "
+                 "matching on public titles and descriptions, not from a "
+                 "human analyst. A HIGH score means 'look at this', not "
+                 "'this will hurt you'.")
+    lines.append("")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return path
+
+
+def run_daily_watch(project_root, fetcher=None):
+    """Run one daily watch. Returns a summary dict.
+
+    Steps: load what was seen before (and re-register saved
+    tripwires), fetch all sources, find NEW items (URLs never seen),
+    auto-register a tripwire for each HIGH/CRITICAL new item, save
+    threats.json, write the daily briefing.
+    """
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    store = load_threats(project_root)
+    load_persisted_tripwires(store)
+
+    result = fetch_all_sources(fetcher=fetcher)
+    seen = store.get("seen", {})
+    new_items = []
+    for item in result["items"]:
+        if item["url"] not in seen:
+            new_items.append(item)
+            seen[item["url"]] = {
+                "title": item["title"],
+                "score": item["score"],
+                "severity": item["severity"],
+                "source": item["source"],
+                "first_seen": today,
+            }
+
+    tripwires_added = []
+    for item in new_items:
+        name = register_auto_tripwire(item)
+        if name is not None:
+            tripwires_added.append(name)
+            store.setdefault("tripwires", {})[name] = {
+                "event": config.TRIPWIRES[name]["event"],
+                "weight": config.TRIPWIRES[name]["weight"],
+                "description": config.TRIPWIRES[name]["description"],
+                "keyword": item["matched_keywords"][0]
+                if item["matched_keywords"] else "",
+                "first_seen": today,
+            }
+
+    store["seen"] = seen
+    store["updated_at"] = datetime.datetime.now(
+        datetime.timezone.utc).isoformat()
+    save_threats(project_root, store)
+
+    briefing = {
+        "date": today,
+        "sources": result["sources"],
+        "new_items": new_items,
+        "tripwires_added": tripwires_added,
+    }
+    briefing_path = write_briefing(project_root, briefing)
+    return {
+        "date": today,
+        "sources": result["sources"],
+        "new_items": new_items,
+        "tripwires_added": tripwires_added,
+        "briefing_path": briefing_path,
+        "threats_path": threats_path(project_root),
+    }

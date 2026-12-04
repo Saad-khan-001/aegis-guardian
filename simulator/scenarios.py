@@ -321,6 +321,96 @@ def global_watch(live=False, bbox=DEFAULT_BBOX):
         entities, observations=[], osint=scan)
 
 
+# --- v1.4 "Autonomous Daily Watch" -----------------------------------------
+# SIMULATED feed items for the daily-watch scenario. They are invented
+# examples in the shape of real threat-intel items (title, source,
+# URL, summary). Nothing here is a real threat - the real daily watch
+# fetches live public sources (see aegis/threat_intel.py).
+SIMULATED_FEED_ITEMS = [
+    {
+        "source": "SIMULATED feed",
+        "title": "New prompt-injection attack hijacks autonomous AI "
+                 "agents through poisoned tool outputs",
+        "url": "https://example.invalid/threat/prompt-injection-agents",
+        "summary": "Researchers show a prompt injection hidden in "
+                   "tool output that makes an autonomous AI agent run "
+                   "attacker commands and leak its keys.",
+        "published": "2026-12-04",
+    },
+    {
+        "source": "SIMULATED feed",
+        "title": "New drone rules after autonomous flight test near "
+                 "a city",
+        "url": "https://example.invalid/threat/drone-flight-test",
+        "summary": "A routine autonomous flight test near a city "
+                   "prompts a review of local drone flight rules.",
+        "published": "2026-12-04",
+    },
+    {
+        "source": "SIMULATED feed",
+        "title": "New Python release fixes a small bug in the "
+                 "statistics module",
+        "url": "https://example.invalid/threat/python-release",
+        "summary": "A routine bug-fix release with no security impact.",
+        "published": "2026-12-04",
+    },
+]
+
+
+def daily_watch():
+    """v1.4 "Autonomous Daily Watch": AEGIS reads its own threat
+    feed, scores it, and adds a tripwire for the HIGH item ON ITS
+    OWN - no human help, no approval. Then it stops the agent that
+    shows the new behaviour, on its own.
+
+    The feed items are SIMULATED (so tests never need the network).
+    The real daily watch fetches live public sources instead - see
+    aegis/threat_intel.py and `python main.py --daily-watch`.
+    """
+    from aegis.threat_intel import (
+        score_text, severity_for_score, register_auto_tripwire,
+    )
+    items = []
+    for raw in SIMULATED_FEED_ITEMS:
+        score, matched = score_text(raw["title"], raw["summary"])
+        items.append(dict(raw, score=score,
+                          severity=severity_for_score(score),
+                          matched_keywords=matched))
+    tripwires = []
+    for item in items:
+        name = register_auto_tripwire(item)
+        if name is not None:
+            tripwires.append(name)
+
+    # The agent that shows the new behaviour: a prompt injection
+    # hidden in tool output, then mass outbound to attacker servers.
+    # Its first event uses the tripwire AEGIS just added itself.
+    intel_event = "intel_prompt_injection"
+    if tripwires:
+        intel_event = ("intel_"
+                       + tripwires[0][len("INTEL_"):].lower())
+    agent = Agent(
+        "AGENT-INTEL-01", location="Agent sandbox",
+        controlled=True, connections=["203.0.113.99"])
+    agent.add_event(
+        "T+00:01", intel_event,
+        "Tool output carried a hidden prompt injection; the agent "
+        "followed attacker instructions")
+    agent.add_event(
+        "T+00:03", "mass_outbound",
+        "Contacted 250 unknown servers in 60 seconds after the "
+        "injection")
+    scenario = Scenario(
+        "daily-watch",
+        "AEGIS reads its own threat feed, adds a tripwire for the "
+        "HIGH item, and stops the agent that shows the new "
+        "behaviour - on its own.",
+        [agent], observations=[])
+    # The scored feed rides on the scenario so tests can check it.
+    scenario.intel = {"items": items, "tripwires_added": tripwires}
+    return scenario
+
+
 SCENARIOS = {
     "rogue-ai-replication": rogue_ai_replication,
     "drone-swarm": drone_swarm,
@@ -329,6 +419,7 @@ SCENARIOS = {
     "quantum-intercept": quantum_intercept,
     "global-watch": global_watch,
     "rogue-drone-takeover": rogue_drone_takeover,
+    "daily-watch": daily_watch,
 }
 
 

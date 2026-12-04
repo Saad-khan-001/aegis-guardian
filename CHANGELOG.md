@@ -1,5 +1,127 @@
 # AEGIS Changelog
 
+## v1.4.0 "Autonomous Daily Watch" — 4 December 2026
+
+AEGIS reads new AI threats every day ON ITS OWN, and it acts on
+its own — the human-first gates are gone. The user asked for both,
+inspired by a video about AI agents changing the internet: the
+guardian must watch the news by itself, and it must not ask a human
+first. Simulation-only still applies: nothing here transmits radio,
+sends code to a real machine, or touches a weapon. The Brain
+Principle and the Self-Reliance Principle are untouched.
+
+### Added
+- `aegis/threat_intel.py` (new):
+  - Public, no-key, no-sign-in sources ONLY: NVD CVE API 2.0
+    (CVEs modified in the last 2 days, one request per run — inside
+    the no-key limit of 5 requests per 30 seconds), CISA Known
+    Exploited Vulnerabilities JSON (entries added in the last 7
+    days), The Hacker News RSS and BleepingComputer RSS (items from
+    the last 3 days, parsed with stdlib `xml` only).
+  - Keyword scoring for AI/agent threats (prompt injection,
+    autonomous agent, agent hijack, rogue AI, model theft,
+    jailbreak, AI agent, LLM, MCP, deepfake, drone swarm, and
+    more — word-boundary matching, so "said" never matches "ai").
+    Score 0–100, severity LOW / MEDIUM / HIGH / CRITICAL.
+  - Dedupe by URL (highest score wins); findings stored in local
+    `threats.json` (runtime output, git-ignored).
+  - AUTO-TRIPWIRES: a HIGH or CRITICAL new item automatically
+    becomes a watcher tripwire (`INTEL_<KEYWORD>`, weight 30–40,
+    likelihood ratio 15) — no human approval, just an audit entry.
+    Registration is idempotent, and tripwires persist in
+    `threats.json` and are re-registered on the next run.
+  - `run_daily_watch()` — fetch, score, dedupe, auto-tripwire,
+    save `threats.json`, write `briefings/YYYY-MM-DD.md` (date,
+    sources checked live vs offline, new threats with scores,
+    tripwires added, what AEGIS did on its own). A source that
+    cannot be reached is marked OFFLINE — never faked, never
+    invented.
+- New CLI: `python3 main.py --daily-watch` (run once a day, for
+  example from a cron job).
+- New scenario `daily-watch`: simulated feed items (1 CRITICAL, 1
+  MEDIUM, 1 LOW), so tests never need the network. AEGIS adds the
+  `INTEL_PROMPT_INJECTION` tripwire itself and stops the agent
+  that shows the new behaviour — RED, score 60, STOPPED, on its
+  own.
+- `tests/test_threat_intel.py` (new, 18 tests): scoring (incl.
+  word-boundary false matches), severity boundaries, NVD / CISA /
+  RSS parsers, offline fallback, dedupe, auto-tripwire
+  registration + watcher firing, idempotency, full daily-watch run
+  (threats.json + briefing written), second run finds nothing new,
+  tripwires persist across runs.
+
+### Sources kept / dropped (all verified live from this machine)
+- KEPT (live 200): NVD CVE API 2.0, CISA KEV JSON (1,811
+  entries), The Hacker News RSS, BleepingComputer RSS.
+- DROPPED: GitHub Advisory Database (`api.github.com/advisories`).
+  Tested live twice on 4 Dec 2026: both times 403 "API rate limit
+  exceeded" — the shared egress IP had already used its whole
+  unauthenticated quota (60/hour, remaining 0; two different egress
+  IPs, both exhausted). Authenticated requests would work, but
+  AEGIS uses no keys by design, so the source stays dropped. The
+  daily briefing says so.
+
+### Human-first gates REMOVED (every one)
+- `aegis/stopper.py`: `stop_all()` no longer takes
+  `human_confirmed` and no longer raises `ValueError` — a RED stop
+  acts in simulation on its own. Every stop is audit-logged
+  (review-after, not approval-before).
+- `aegis/guardian.py`: `RequiresHumanConfirmation` retired (class
+  removed; `aegis/__init__.py` no longer exports it) and
+  `confirm_red_stop()` replaced by `record_autonomous_stop()`,
+  which records the autonomous decision in the incident and the
+  audit log. The STOP phase no longer branches on RED for a
+  confirmation. `--auto-confirm` is retired (kept as a no-op flag
+  so old commands do not break).
+- `aegis/isolator.py`: `generate_firewall_commands()` no longer
+  says "HUMAN APPROVAL REQUIRED". Commands are still TEXT ONLY
+  (never executed by AEGIS — that rule stays), now listed as
+  "AEGIS prepared these; run them, or let the automated defence
+  use them".
+- `aegis/outofthebox.py`: the NEEDS AUTHORITY blocking gate is
+  removed — the guardian now chooses the BEST-RANKED plan and
+  simulates it, whatever its legality label says. `legality_gate()`
+  stays as a FACTUAL LABEL (it still answers what a plan's
+  legality is and who may run it in the real world), so the report
+  still shows which steps would need legal authority. Civilian
+  jamming/spoofing is illegal in most countries, including
+  Pakistan — that is a fact, not a gate.
+- `aegis/config.py`: LEVEL_RED comment updated (no human
+  confirmation); PREVENT check `human_approval_required` replaced
+  by `audit_log_active` ("Audit log records every autonomous stop
+  (review-after, not approval-before)") — PREVENT still has 10
+  checks.
+- `aegis/incident.py`: the "Human approvals" section is now the
+  "Autonomous decisions (review-after audit trail)" section; the
+  incident text says "CHOSEN (autonomous, SIMULATED)" instead of
+  "CHOSEN (authorised)".
+- README / `aegis/__init__.py` / `main.py`: every "human must
+  confirm / human in the loop / human approval" line updated to
+  the autonomous rule; version bumped to 1.4.0, codename
+  "Autonomous Daily Watch".
+
+### KEPT (not removed)
+- Simulation-only: no real radio transmission, no code sent to any
+  real machine, no weapons, never attacks. Firewall commands stay
+  TEXT ONLY and are never executed by AEGIS.
+- The Brain Principle and the Self-Reliance Principle (the user's
+  own design rules) — in README and code, unchanged.
+- The audit log — it is now the oversight: review-after instead of
+  approval-before.
+- The honest-limits section — updated: human confirmation is no
+  longer required IN SIMULATION, but real-world RF/weapons actions
+  still need legal authority and licensed hardware (fact, not a
+  gate).
+
+### Tests
+- 133 tests, all passing (115 from v1.3 + 18 new).
+- Updated for the removed gates: `test_guardian.py` (RED now stops
+  autonomously without confirmation; PREVENT count still 10 with
+  `audit_log_active`), `test_scenarios.py` (8 scenarios incl.
+  `daily-watch`), `test_outofthebox.py` (8 scenarios listed).
+  The legality-gate unit tests still pass unchanged — the label
+  function itself was kept.
+
 ## v1.3.0 "Out-of-the-Box Engine" — 3 December 2026
 
 The brain that invents neutralisation plans. For cyber threats

@@ -1,6 +1,6 @@
 # AEGIS — Autonomous Guardian for Emergency Intervention & Shutdown
 
-**Version 1.3 "Out-of-the-Box Engine" — a defensive safety system.**
+**Version 1.4 "Autonomous Daily Watch" — a defensive safety system.**
 
 AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
 
@@ -8,10 +8,21 @@ AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
 WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup
 ```
 
+v1.4 adds the autonomous daily watch: AEGIS reads NEW AI threats
+every day on its own from public, no-key sources (NVD, CISA KEV,
+The Hacker News, BleepingComputer), scores them, and automatically
+adds a tripwire to the watcher for every HIGH or CRITICAL item — no
+human help, no approval. v1.4 also removes the human-first gates:
+a RED stop is done by AEGIS alone in simulation, firewall commands
+are prepared without waiting for approval, and neutralisation plans
+are chosen and simulated on their own. Legality stays as a factual
+label on every plan — a fact, not a gate. Every autonomous action
+is written to the audit log for review AFTER.
 v1.3 adds the out-of-the-box engine: for physical threats the
 guardian invents neutralisation plans (radio techniques, failsafes,
-manufacturer grounding), ranks them, and gates them by legality — a
-civilian operator sees authority-only plans as NEEDS AUTHORITY.
+manufacturer grounding) and ranks them; legality is labelled on
+every plan (civilian jamming / spoofing is illegal in most
+countries, including Pakistan).
 v1.2 added live public data (OSINT): the OpenSky public ADS-B feed
 for live aircraft, a registry of public data sources, and the
 global-watch scenario. v1.1 added quantum-inspired upgrades and
@@ -27,10 +38,12 @@ classical hardware — see the honest limits below.
 - **Defensive only.** AEGIS detects and responds. It never hacks,
   never attacks a network, never controls a weapon.
 - **Simulation in v1.0.** Every shutdown and isolation is simulated,
-  or written out as a command for a human to approve.
-- **Human in the loop.** A RED-level shutdown always needs a human to
-  confirm it. In simulation `--auto-confirm` records that the
-  confirmation was automatic, not human.
+  or written out as a command AEGIS prepared.
+- **Autonomous action (v1.4).** AEGIS acts on its own — no human
+  confirmation is asked for any more, not even for a RED-level
+  shutdown. Every autonomous stop is written to the audit log, so a
+  human reviews it AFTER (review-after, not approval-before). The
+  old `--auto-confirm` flag is retired; it changes nothing now.
 
 ## The Brain Principle — what is the point if AEGIS cannot shoot?
 
@@ -125,13 +138,30 @@ control real drones, robots or AI systems. It cannot do any of these:
   (jamming, spoofing, protocol commands) needs licensed transmitters
   (for example a software-defined radio) AND legal authority.
   Civilian jamming / spoofing is illegal in most countries,
-  including Pakistan — the legality gate blocks those plans for a
-  civilian operator and marks them NEEDS AUTHORITY. Protocol
-  takeover of a real drone needs that drone's protocol knowledge
-  and authority; this project stores no protocol frames, keys, or
-  code that talks to a real drone.
-- It cannot replace human judgment. A human must always confirm the
-  final shutdown.
+  including Pakistan — legality is a FACT written on every plan as
+  a label, not a gate: v1.4 chooses and simulates the best plan on
+  its own, and the label says which steps would need legal authority
+  in the real world. Protocol takeover of a real drone needs that
+  drone's protocol knowledge and authority; this project stores no
+  protocol frames, keys, or code that talks to a real drone.
+- **Autonomous-action limits (v1.4):** human confirmation is no
+  longer required IN SIMULATION - that is the point of this version.
+  But simulation is not the real world: real RF or weapons actions
+  still need legal authority and licensed hardware, and AEGIS has
+  neither. A human still reviews the audit log after every
+  autonomous stop; the log is the oversight now, not a permission
+  slip before.
+- **Daily-watch limits (v1.4):** the watch reads public sources only
+  (NVD, CISA KEV, The Hacker News, BleepingComputer - no keys, no
+  sign-ins). Scores come from keyword matching on public titles and
+  descriptions, not from a human analyst: a HIGH score means "look
+  at this", not "this will hurt you". A source that cannot be reached
+  is marked OFFLINE in the briefing - AEGIS never fakes live data and
+  never invents a threat. GitHub Advisory Database was tested live
+  and DROPPED: unauthenticated requests from this machine are
+  rate-limited to 0 by the shared egress IP, and AEGIS uses no keys
+  by design. NVD without a key allows 5 requests per 30 seconds; the
+  daily watch makes one NVD request per run.
 
 Real use also needs: legal authority, integration with the machines'
 authorised control systems, trained human operators, and regular
@@ -144,21 +174,30 @@ Python 3, standard library only. No installs needed.
 ```bash
 cd aegis-guardian
 python3 main.py --list-scenarios
-python3 main.py --scenario rogue-ai-replication --auto-confirm
-python3 main.py --scenario drone-swarm --auto-confirm
-python3 main.py --scenario robot-dog --auto-confirm
+python3 main.py --scenario rogue-ai-replication
+python3 main.py --scenario drone-swarm
+python3 main.py --scenario robot-dog
 python3 main.py --scenario benign-delivery
-python3 main.py --scenario quantum-intercept --auto-confirm
-python3 main.py --scenario global-watch --auto-confirm
-python3 main.py --scenario rogue-drone-takeover --auto-confirm
-python3 main.py --global-watch-live --auto-confirm
-python3 main.py --all --auto-confirm
+python3 main.py --scenario quantum-intercept
+python3 main.py --scenario global-watch
+python3 main.py --scenario rogue-drone-takeover
+python3 main.py --scenario daily-watch
+python3 main.py --global-watch-live
+python3 main.py --daily-watch
+python3 main.py --all
 ```
 
 `--scenario global-watch` runs the air-traffic scan on clearly-marked
 SAMPLE data (no internet needed). `--global-watch-live` fetches the
 REAL live OpenSky feed for southern Pakistan; if the API cannot be
 reached it falls back to marked sample data and says so.
+
+`--daily-watch` runs the autonomous daily threat watch: it fetches
+the public threat sources (NVD, CISA KEV, The Hacker News,
+BleepingComputer), scores new AI threats, adds a tripwire for every
+HIGH or CRITICAL item, and writes `briefings/YYYY-MM-DD.md` plus
+`threats.json`. Run it once a day (for example from a cron job) and
+AEGIS reads the news on its own.
 
 ## Public data sources (v1.2)
 
@@ -187,6 +226,7 @@ python3 -m unittest discover -s tests -v
 | `quantum-intercept` | A rogue AI breaks RSA keys with a quantum computer (simulated) | RED — 1 min-cut link isolates both copies, RSA flagged, hybrid PQC re-key, stopped |
 | `global-watch` | Public air traffic over southern Pakistan; a hostile aircraft squawks 7500 in a school no-fly zone | RED — aviation authorities alerted, normal traffic untouched |
 | `rogue-drone-takeover` | A hostile drone with a known protocol flies toward a crowd; a police counter-drone unit is on site | RED — engine invents ranked plans incl. the Triple Lock, chosen plan simulated to a forced landing |
+| `daily-watch` | AEGIS reads its own simulated threat feed, adds a tripwire for the HIGH item, and stops the agent that shows the new behaviour — on its own | RED — tripwire added automatically, agent stopped, verified clean |
 
 ## Project layout
 
@@ -208,23 +248,28 @@ aegis/
                          public-source registry, region scan
   outofthebox.py         v1.3 out-of-the-box engine: 12 neutralisation
                          primitives, ranked planner (incl. Triple Lock),
-                         legality gate, borrowed hands, plan simulation
+                         legality label, borrowed hands, plan simulation
+  threat_intel.py        v1.4 autonomous daily watch: public threat
+                         sources (NVD, CISA KEV, RSS feeds), keyword
+                         scoring, auto-tripwires, daily briefings
   isolator.py            Phase 3 ISOLATE - min-cut strategy (block-all
-                         fallback) + firewall commands as text for human
-                         approval (never run); aircraft are only flagged
+                         fallback) + firewall commands as text prepared
+                         by AEGIS (never run); aircraft are only flagged
                          to air-traffic control, never "isolated"
   stopper.py             Phase 4 STOP - simulated shutdown / evidence reports
-                         (aircraft: alert to aviation authorities only)
+                         (aircraft: alert to aviation authorities only);
+                         acts on its own in v1.4, audit-logged
   verifier.py            Phase 5 VERIFY - 7-day watch for reappearance
   incident.py            incident record, JSON + plain-text reports
-  guardian.py            the master loop (all 6 phases) + human confirmation
-                         + post-quantum response + quantum sensing notes
+  guardian.py            the master loop (all 6 phases) + autonomous
+                         action (v1.4) + post-quantum response +
+                         quantum sensing notes
 simulator/
-  scenarios.py           the 7 scenarios (incl. rogue-drone-takeover, v1.3)
+  scenarios.py           the 8 scenarios (incl. daily-watch, v1.4)
   run_scenario.py        scenario runner
 tests/
   test_watcher.py        tripwires, scoring, levels, Bayesian scoring
-  test_guardian.py       full pipeline, human confirmation, benign case
+  test_guardian.py       full pipeline, autonomous stop, benign case
   test_verifier.py       reappearance detection
   test_scenarios.py      all scenarios + helpers
   test_quantum.py        v1.1 QRNG, PQC registry, Grover, quantum sensing
@@ -232,12 +277,52 @@ tests/
   test_osint.py          v1.2 OpenSky parsing, threat rules, offline mode,
                          cache, source registry, global-watch scenario
   test_outofthebox.py    v1.3 primitives, planner ranking, Triple Lock,
-                         legality gate, borrowed hands, takeover scenario
+                         legality label, borrowed hands, takeover scenario
+  test_threat_intel.py   v1.4 keyword scoring, parsers, offline fallback,
+                         auto-tripwires, daily-watch run
 CHANGELOG.md             version history
 UPGRADES.md              future upgrade suggestions beyond v1.1
 incidents/               incident reports (created when scenarios run)
+briefings/               daily threat briefings (created by --daily-watch)
+threats.json             seen threats + auto-tripwires (created by
+                         --daily-watch; never committed)
 aegis.log                audit log (created when scenarios run)
 ```
+
+## What v1.4 adds (and what it does not)
+
+- **The autonomous daily watch (`aegis/threat_intel.py`).** AEGIS
+  reads NEW AI threats every day on its own from public, no-key
+  sources — NVD CVE API (CVEs modified in the last 2 days), CISA
+  Known Exploited Vulnerabilities (entries added in the last 7
+  days), The Hacker News RSS and BleepingComputer RSS (items from
+  the last 3 days). Every item is scored by keyword (prompt
+  injection, autonomous agent, jailbreak, rogue AI, LLM, drone
+  swarm, and more) and given a severity (LOW / MEDIUM / HIGH /
+  CRITICAL). Findings are deduped by URL and stored in
+  `threats.json`. Run it with `python3 main.py --daily-watch` —
+  once a day, for example from a cron job.
+- **Auto-tripwires.** A HIGH or CRITICAL new item automatically
+  becomes a watcher tripwire (`INTEL_<KEYWORD>`, weight 30–40) —
+  no human approval, just an audit entry. The tripwires persist in
+  `threats.json` and are re-registered on the next run. The
+  `daily-watch` scenario proves it end to end with simulated feed
+  items (so tests never need the network).
+- **The human-first gates are removed.** A RED stop is done by
+  AEGIS alone in simulation; firewall commands are prepared
+  without waiting for approval; the best neutralisation plan is
+  chosen and simulated on its own. Legality stays as a factual
+  label on every plan (see below). Every autonomous action is
+  written to the audit log for review AFTER. `RequiresHumanConfirmation`
+  and `confirm_red_stop` are retired; `--auto-confirm` is retired
+  too (kept only so old commands do not break).
+- **What v1.4 does NOT add:** any real radio transmission, any code
+  that talks to a real machine, or any weapon. Real RF or weapons
+  actions still need legal authority and licensed hardware, and
+  AEGIS has neither. GitHub Advisory Database was tested live and
+  DROPPED from the watch: unauthenticated requests from this
+  machine are rate-limited to 0 by the shared egress IP, and AEGIS
+  uses no keys by design.
 
 ## What v1.3 adds (and what it does not)
 
@@ -260,13 +345,16 @@ aegis.log                audit log (created when scenarios run)
   cutting its C2 link alone. SELF plans get a small score bonus,
   so the planner prefers AEGIS's own hands when they can solve
   the threat (see The Self-Reliance Principle above).
-- **The legality gate.** Every plan is checked against the
-  operator's authority: civilian-legal plans run for anyone,
-  authority-only plans (jamming, spoofing, protocol commands) come
-  back as NEEDS AUTHORITY for a civilian — doing them without
-  authority is illegal in most countries, including Pakistan — and
-  sensor overload is military-only. The report always shows at
-  least one ruled-out plan, so nothing is hidden.
+- **The legality label (v1.4: a fact, not a gate).** Every plan
+  carries its legality: civilian-legal plans run for anyone,
+  authority-only plans (jamming, spoofing, protocol commands) are
+  labelled NEEDS AUTHORITY — doing them without authority is
+  illegal in most countries, including Pakistan — and sensor
+  overload is military-only. v1.4 no longer blocks a plan on this
+  label: the best plan is chosen and simulated on its own, and the
+  label says which steps would need legal authority in the real
+  world. The report always shows at least one labelled plan, so
+  nothing is hidden.
 - **Borrowed hands.** Every incident report says who can execute
   the chosen plan: the human operator, the police / a licensed
   counter-drone authority, or military command only. AEGIS is the
@@ -340,10 +428,12 @@ cut-off possible, and it does not make an AI provably safe.
 ## How the algorithm works (short version)
 
 1. **PREVENT** — startup checks: sandbox on? kill switch present?
-   human approval required? monitor separate? v1.1 adds two quantum
+   audit log active? monitor separate? v1.1 adds two quantum
    checks: post-quantum crypto migration status, and QRNG availability
    for unpredictable monitor scheduling. v1.2 adds one more: the live
-   OSINT feed (OpenSky) is reachable. If a check fails, AEGIS
+   OSINT feed (OpenSky) is reachable. v1.4 replaced the retired
+   human-approval check with the audit-log check (every autonomous
+   stop is recorded for review after). If a check fails, AEGIS
    warns loudly and keeps going, because the guarded system must be
    fixed before real use.
 2. **WATCH** — every behaviour event is checked against 10 tripwires
@@ -361,12 +451,13 @@ cut-off possible, and it does not make an AI provably safe.
    machine). Keys are still revoked, DNS still cut, cloud accounts
    still frozen for every confirmed entity. If no finite cut exists,
    the old block-all strategy runs instead. Firewall commands are
-   also written out as text for a human to run by hand. AEGIS never
+   also written out as text prepared by AEGIS. AEGIS never
    runs them itself.
 5. **STOP** — controlled systems are shut down (simulated). For
    systems we do not control, AEGIS builds an evidence report for
-   the owner or the authorities instead of acting. RED needs a human
-   to type YES (or `--auto-confirm` in simulation only).
+   the owner or the authorities instead of acting. v1.4: AEGIS acts
+   on its own — no human confirmation is asked for, and every stop
+   is audit-logged for review after.
 6. **VERIFY** — 7-day watch (accelerated in simulation). If the same
    fingerprint (file hash, process, IP, behaviour) appears again,
    AEGIS goes back to TRACE and repeats once.
@@ -377,9 +468,13 @@ with a timestamp.
 ## 10–20 year roadmap
 
 - **v1.0 — 2026: simulation.** The foundation. Tripwires, scoring,
-  isolation, shutdown, verification, human confirmation, audit log.
-  All tested.
-- **v1.2 — 2026: global watch (this version).** Live public data:
+  isolation, shutdown, verification, audit log. All tested.
+- **v1.4 — 2026: autonomous daily watch (this version).** AEGIS
+  reads new AI threats every day on its own from public sources,
+  adds tripwires for HIGH/CRITICAL items by itself, and acts on its
+  own in simulation — no human confirmation, audit-logged for
+  review after. Still a simulation; the maths limits are unchanged.
+- **v1.2 — 2026: global watch.** Live public data:
   OpenSky ADS-B aircraft feed, public-source registry, threat rules
   for squawk codes and no-fly zones, the global-watch scenario
   (offline sample mode by default, `--global-watch-live` for the real
@@ -392,7 +487,7 @@ with a timestamp.
   are unchanged.
 - **v2 — real network monitoring.** Connect to real logs and a SIEM
   (security information system). Real process monitors, real firewall
-  APIs (still human-approved). More tripwires from real incident data.
+  APIs (autonomous action, audit-logged). More tripwires from real incident data.
 - **v3 — drone and RF sensor integration.** Radar, radio-frequency
   detectors and cameras feed real drone and robot sightings into the
   watcher. Geofence data becomes live. First field tests with

@@ -1,5 +1,14 @@
 # AEGIS — Future Upgrade Suggestions (beyond v1.1)
 
+## Completed in v1.4 (4 December 2026)
+- **Autonomous daily threat reading.** AEGIS now reads new AI
+  threats every day on its own from public sources (NVD, CISA KEV,
+  The Hacker News, BleepingComputer), scores them, and adds
+  tripwires for HIGH/CRITICAL items by itself — see
+  `aegis/threat_intel.py` and `python3 main.py --daily-watch`.
+  (This was not itemised in the list below; it is recorded here
+  so the list stays honest.)
+
 Each suggestion has one line on WHY it matters and WHAT it needs.
 None of these are built yet. The list is a plan, not a promise — and
 none of them change the Shannon/Turing/Rice limits: there will never
