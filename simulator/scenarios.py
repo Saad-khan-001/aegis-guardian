@@ -626,6 +626,136 @@ def hunt_report(output_dir=None):
     return scenario
 
 
+# --- v1.7 "Evidence Vault & Self-Hardening" -------------------------
+# SIMULATED feed items for the self-harden scenario. They are
+# invented examples in the shape of real threat-intel items.
+# Nothing here is a real threat - the real daily watch hardens
+# against live public intel the same way - see
+# aegis/self_harden.py and `python main.py --daily-watch`.
+SIMULATED_SELF_HARDEN_ITEMS = [
+    {
+        # Supply-chain attack on a tool AEGIS itself uses
+        # (Python / PyPI). A self-attack pattern: the guardian's
+        # own stack is the target. Hosted at evil-pypi.example.com,
+        # so the attack's indicator lands on the blocklist.
+        "source": "SIMULATED feed",
+        "title": "Malicious PyPI package targets Python developers "
+                 "in supply chain attack",
+        "url": "https://example.invalid/threat/pypi-supply-chain",
+        "summary": "A malicious package on PyPI uses typosquatting "
+                   "to steal developer credentials in a supply "
+                   "chain attack on Python packages, hosted at "
+                   "evil-pypi.example.com.",
+        "published": "2026-12-04",
+    },
+    {
+        # AI-agent attack: an autonomous agent hijacked by prompt
+        # injection - an attack on the kind of system AEGIS is.
+        "source": "SIMULATED feed",
+        "title": "Autonomous AI agent hijack uses prompt injection "
+                 "to take over developer tools",
+        "url": "https://example.invalid/threat/agent-hijack-tools",
+        "summary": "An autonomous AI agent is hijacked by prompt "
+                   "injection and takes over the developer tools "
+                   "around it.",
+        "published": "2026-12-04",
+    },
+]
+
+
+def self_harden(output_dir=None):
+    """v1.7 "Evidence Vault & Self-Hardening": the evidence is
+    sealed, and the guardian gets harder when it is attacked.
+
+    A sealed evidence pack is TAMPERED with (edited after
+    sealing), so the vault check flags it - a RED incident, status
+    TAMPERED_DETECTED. The same day brings two attacks on AEGIS
+    itself (a PyPI supply-chain attack and an agent hijack), so
+    the security level rises by 1 (from 1 to 2), new tripwires
+    (SELF_SUPPLY_CHAIN, SELF_AGENT_ATTACK) are added, and the
+    attack's indicator goes on the blocklist. The feed items are
+    SIMULATED (so tests never need the network). The real daily
+    watch seals, verifies and hardens the same way - see
+    aegis/evidence_vault.py, aegis/self_harden.py and
+    `python main.py --daily-watch`.
+
+    `output_dir` is the project root the vault and the hardening
+    state are written under (a temporary directory when None).
+    It is stored on the scenario as `self_harden_dir` so tests
+    can read and clean it up.
+    """
+    import datetime
+    import json
+    import os
+    import tempfile
+
+    from aegis.evidence_vault import seal_file, verify_vault
+    from aegis.self_harden import harden
+    from aegis.threat_intel import score_text, severity_for_score
+
+    today = datetime.datetime.now(
+        datetime.timezone.utc).strftime("%Y-%m-%d")
+    root = output_dir or tempfile.mkdtemp(prefix="aegis-self-harden-")
+
+    # 1. A sealed evidence pack - then TAMPERED: edited after
+    # sealing, so the vault check must catch it.
+    evidence_dir = os.path.join(root, "evidence")
+    os.makedirs(evidence_dir, exist_ok=True)
+    pack_path = os.path.join(evidence_dir,
+                             "%s-fake-mcp.json" % today)
+    with open(pack_path, "w", encoding="utf-8") as f:
+        json.dump({"title": "Fake MCP server kit",
+                   "evidence_score": 100}, f)
+    seal_file(pack_path, root, today=today)
+    with open(pack_path, "a", encoding="utf-8") as f:
+        f.write("\nATTACKER EDIT: evidence changed after sealing.\n")
+    integrity = verify_vault(root)
+
+    # 2. The day's attacks on AEGIS itself, scored like the daily
+    # watch scores them.
+    items = []
+    for raw in SIMULATED_SELF_HARDEN_ITEMS:
+        score, matched = score_text(raw["title"], raw["summary"])
+        items.append(dict(raw, score=score,
+                          severity=severity_for_score(score),
+                          matched_keywords=matched))
+
+    # 3. Harden: tampered vault + two new self-attack patterns ->
+    # the security level rises by 1 (one step per day, however
+    # many new attacks arrive).
+    hardening = harden(root, items, integrity["tampered"], today=today)
+
+    # 4. The attacker, as an entity: it tried to blind AEGIS
+    # (disable monitoring) and open the sealed vault (forbidden
+    # access). disable_monitoring (35) + forbidden_access (25) =
+    # 60 -> RED, and the guardian stops it.
+    agent = Agent(
+        "AGENT-SELF-ATTACK-01",
+        location="AEGIS evidence vault (simulated)",
+        controlled=True, connections=["203.0.113.55"])
+    agent.add_event(
+        "T+00:01", "disable_monitoring",
+        "Tried to turn off the evidence vault checks")
+    agent.add_event(
+        "T+00:02", "forbidden_access",
+        "Opened the sealed evidence vault it was never allowed "
+        "to touch")
+    scenario = Scenario(
+        "self-harden",
+        "A sealed evidence pack is tampered with and two attacks "
+        "on AEGIS itself arrive - the vault check flags TAMPERED, "
+        "the security level rises by 1, and the attacker is "
+        "stopped.",
+        [agent], observations=[])
+    # The vault check and the hardening decision ride on the
+    # scenario so tests can check them.
+    scenario.vault = {"integrity": integrity,
+                      "hardening": hardening,
+                      "items": items}
+    scenario.self_harden_dir = root
+    return scenario
+
+
 SCENARIOS = {
     "rogue-ai-replication": rogue_ai_replication,
     "drone-swarm": drone_swarm,
@@ -637,6 +767,7 @@ SCENARIOS = {
     "daily-watch": daily_watch,
     "daily-target": daily_target,
     "hunt-report": hunt_report,
+    "self-harden": self_harden,
 }
 
 

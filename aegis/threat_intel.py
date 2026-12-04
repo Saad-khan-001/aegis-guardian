@@ -535,6 +535,93 @@ def write_briefing(project_root, briefing):
         lines.append("No targeted threat has an evidence pack yet - "
                      "nothing was strong enough to report today.")
     lines.append("")
+    # v1.7: the evidence vault - every pack and draft report is
+    # sealed (SHA-256 + hash chain, mode 0600) and the whole vault
+    # is verified every morning. A seal mismatch is a TAMPERED
+    # result: an attack on AEGIS itself.
+    integrity = briefing.get("integrity") or {}
+    lines.append("## Evidence vault integrity (v1.7)")
+    lines.append("")
+    lines.append("Every evidence pack and draft report is sealed "
+                 "with SHA-256 in a hash chain (change one file and "
+                 "its seal breaks; change one ledger entry and every "
+                 "later seal breaks) and set to mode 0600. Sealing "
+                 "PROVES tampering - it does not stop an attacker "
+                 "with full machine access - but any change is "
+                 "caught the next morning, and the alarm is raised.")
+    lines.append("")
+    sealed = briefing.get("sealed") or []
+    lines.append("- Sealed today: %d new file(s)%s."
+                 % (len(sealed),
+                    (" - " + ", ".join(sealed)) if sealed else ""))
+    if integrity:
+        lines.append("- Vault check: %d sealed file(s) checked."
+                     % integrity.get("checked", 0))
+        if integrity.get("ok"):
+            lines.append("- Vault integrity: OK - all seals match, "
+                         "hash chain intact, nothing was changed.")
+        else:
+            for rel in integrity.get("tampered") or []:
+                lines.append("- TAMPERED ALERT: the seal on %s does "
+                             "NOT match the vault ledger - the file "
+                             "was changed after it was sealed. Treat "
+                             "as an attack on AEGIS itself."
+                             % rel)
+            for rel in integrity.get("missing") or []:
+                lines.append("- MISSING: sealed file %s is gone from "
+                             "the vault." % rel)
+            if not integrity.get("chain_ok", True):
+                lines.append("- HASH CHAIN BROKEN: a ledger entry was "
+                             "changed - the seals after it cannot be "
+                             "trusted.")
+            lines.append("- Tamper incident: %s (status "
+                         "TAMPERED_DETECTED) - AEGIS treats a changed "
+                         "seal as an attack on itself and hardens its "
+                         "defences (see Self-hardening below)."
+                         % (briefing.get("tamper_incident_id")
+                            or "not recorded"))
+    if integrity.get("unsealed"):
+        lines.append("- Unsealed files in the vault (written outside "
+                     "the vault, now noted): %s"
+                     % ", ".join(integrity["unsealed"]))
+    lines.append("")
+    # v1.7: self-hardening - the security level rises by one when
+    # a NEW attack on AEGIS itself appears (a new pattern, a new
+    # variant, or a tampered vault). The level never goes down.
+    hardening = briefing.get("self_hardening") or {}
+    lines.append("## Self-hardening (v1.7)")
+    lines.append("")
+    lines.append("Every morning AEGIS reviews attacks against ITSELF "
+                 "and its operator - supply-chain attacks on the "
+                 "tools it uses (Python, PyPI, GitHub), AI-agent "
+                 "attacks, account-takeover patterns, and any "
+                 "tampered evidence vault. When something NEW "
+                 "appears, the security level rises by one and the "
+                 "defences tighten (a new tripwire, the attack's "
+                 "indicators on the blocklist). The level never goes "
+                 "down on its own - the guardian only ever gets "
+                 "harder.")
+    lines.append("")
+    if hardening:
+        if hardening.get("rose"):
+            lines.append("- Security level today: %d (rose from %d - "
+                         "AEGIS hardened itself today)."
+                         % (hardening["level"],
+                            hardening["level_before"]))
+        else:
+            lines.append("- Security level today: %d (unchanged - no "
+                         "new attack on AEGIS itself today)."
+                         % hardening["level"])
+        for reason in hardening.get("reasons") or []:
+            lines.append("  - Hardened because: %s." % reason)
+        if hardening.get("tripwires_added"):
+            lines.append("  - New tripwire(s): %s."
+                         % ", ".join(hardening["tripwires_added"]))
+        lines.append("  - Indicators added to the blocklist: %d."
+                     % hardening.get("indicators_blocked", 0))
+    else:
+        lines.append("- Security level: not recorded today.")
+    lines.append("")
     lines.append("## Defence updates (blocklist + verify)")
     lines.append("")
     added = briefing.get("blocklist_added") or []
@@ -590,6 +677,27 @@ def write_briefing(project_root, briefing):
                         if e["status"] == "READY TO REPORT"),
                     sum(1 for e in (briefing.get("evidence") or [])
                         if e["status"] != "READY TO REPORT")))
+    # v1.7: the vault was sealed and verified, and the guardian
+    # hardened itself against attacks on its own defences.
+    integrity = briefing.get("integrity") or {}
+    hardening = briefing.get("self_hardening") or {}
+    if integrity:
+        lines.append("- Sealed %d evidence/report file(s) in the vault "
+                     "and verified every seal: %s."
+                     % (len(briefing.get("sealed") or []),
+                        ("OK - all seals match, hash chain intact"
+                         if integrity.get("ok")
+                         else "TAMPERED - %s"
+                         % ", ".join(integrity.get("tampered") or []))))
+    else:
+        lines.append("- Sealed %d evidence/report file(s) in the vault "
+                     "(integrity check not recorded for this run)."
+                     % len(briefing.get("sealed") or []))
+    lines.append("- Self-hardening: security level %d%s."
+                 % (hardening.get("level", 1),
+                    (" (rose from %d today)"
+                     % hardening["level_before"]
+                     if hardening.get("rose") else " (unchanged)")))
     lines.append("- Saved all findings to threats.json and the "
                  "blocklist to blocklist.json.")
     lines.append("")
@@ -792,6 +900,36 @@ def run_daily_watch(project_root, fetcher=None):
         evidence_done[url] = entry
         evidence_records.append(entry)
 
+    # EVIDENCE VAULT (v1.7): seal every evidence pack and draft
+    # report (SHA-256 + hash chain, mode 0600), then VERIFY the
+    # whole vault. A seal mismatch is a TAMPERED result - an attack
+    # on AEGIS itself - so a RED incident is raised and the
+    # guardian hardens (see below). AEGIS never silently re-seals
+    # a tampered file: the seal stays broken until a human checks
+    # what changed.
+    from aegis.evidence_vault import (
+        raise_tamper_incident, seal_vault, verify_vault,
+    )
+    sealed = seal_vault(project_root, today=today)
+    integrity = verify_vault(project_root)
+    tamper_incident_id = None
+    if (integrity["tampered"] or integrity["missing"]
+            or not integrity["chain_ok"]):
+        bad = list(integrity["tampered"]) + list(integrity["missing"])
+        incident = raise_tamper_incident(project_root, bad,
+                                         today=today)
+        tamper_incident_id = incident.id
+
+    # SELF-HARDENING (v1.7): review attacks on AEGIS itself and
+    # its operator in today's new intel. A new pattern, a new
+    # variant, or a tampered vault raises the security level by
+    # one and tightens the defences (new tripwire, blocklist).
+    # The level never goes down on its own.
+    from aegis.self_harden import harden
+    hardening = harden(
+        project_root, new_items,
+        integrity["tampered"] + integrity["missing"], today=today)
+
     store["seen"] = seen
     store["updated_at"] = datetime.datetime.now(
         datetime.timezone.utc).isoformat()
@@ -806,6 +944,10 @@ def run_daily_watch(project_root, fetcher=None):
         "blocklist_added": sorted(set(blocklist_added)),
         "reappeared": reappeared,
         "evidence": evidence_records,
+        "sealed": sealed,
+        "integrity": integrity,
+        "tamper_incident_id": tamper_incident_id,
+        "self_hardening": hardening,
     }
     briefing_path = write_briefing(project_root, briefing)
     return {
@@ -817,6 +959,10 @@ def run_daily_watch(project_root, fetcher=None):
         "blocklist_added": sorted(set(blocklist_added)),
         "reappeared": reappeared,
         "evidence": evidence_records,
+        "sealed": sealed,
+        "integrity": integrity,
+        "tamper_incident_id": tamper_incident_id,
+        "self_hardening": hardening,
         "briefing_path": briefing_path,
         "threats_path": threats_path(project_root),
         "blocklist_path": blocklist_path(project_root),

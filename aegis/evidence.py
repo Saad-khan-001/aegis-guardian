@@ -231,6 +231,10 @@ def collect_evidence(item, candidates, project_root, today=None):
                     project_root)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(pack, f, indent=2, sort_keys=True)
+    # VAULT (v1.7): seal the pack - SHA-256 + hash chain, mode
+    # 0600 - so a changed pack is caught the next morning.
+    from aegis.evidence_vault import seal_file
+    seal_file(path, project_root, today=today)
     pack["pack_path"] = path
     return pack
 

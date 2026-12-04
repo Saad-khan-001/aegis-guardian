@@ -9,17 +9,59 @@ from simulator.scenarios import list_scenarios, get_scenario
 
 
 class TestScenarios(unittest.TestCase):
-    def test_all_ten_scenarios_defined(self):
+    def test_all_eleven_scenarios_defined(self):
         # v1.4 added daily-watch as the 8th scenario; v1.5 added
-        # daily-target as the 9th; v1.6 added hunt-report as the 10th.
+        # daily-target as the 9th; v1.6 added hunt-report as the 10th;
+        # v1.7 added self-harden as the 11th.
         names = list_scenarios()
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 11)
         for expected in ("rogue-ai-replication", "drone-swarm",
                          "robot-dog", "benign-delivery",
                          "quantum-intercept", "global-watch",
                          "rogue-drone-takeover", "daily-watch",
-                         "daily-target", "hunt-report"):
+                         "daily-target", "hunt-report", "self-harden"):
             self.assertIn(expected, names)
+
+    def test_self_harden_tamper_raises_level(self):
+        import tempfile, shutil
+        tmpdir = tempfile.mkdtemp()
+        scenario = None
+        try:
+            scenario = get_scenario("self-harden")
+            # The sealed evidence pack was edited after sealing:
+            # the vault check flags it TAMPERED.
+            integrity = scenario.vault["integrity"]
+            self.assertFalse(integrity["ok"])
+            self.assertEqual(len(integrity["tampered"]), 1)
+            self.assertIn("fake-mcp", integrity["tampered"][0])
+            # Two new attacks on AEGIS itself (PyPI supply chain +
+            # agent hijack): the security level rises by 1. The
+            # tripwires are checked in config.TRIPWIRES (not in
+            # tripwires_added): building the scenario list already
+            # runs self-harden once, so the names may already be
+            # registered when this test runs.
+            hardening = scenario.vault["hardening"]
+            self.assertTrue(hardening["rose"])
+            self.assertEqual(hardening["level_before"], 1)
+            self.assertEqual(hardening["level"], 2)
+            from aegis import config
+            self.assertIn("SELF_SUPPLY_CHAIN", config.TRIPWIRES)
+            self.assertIn("SELF_AGENT_ATTACK", config.TRIPWIRES)
+            self.assertTrue(any("supply-chain" in r
+                                for r in hardening["reasons"]))
+            self.assertTrue(any("agent-attack" in r
+                                for r in hardening["reasons"]))
+            self.assertGreaterEqual(hardening["indicators_blocked"], 1)
+            # The attacker that tried to blind AEGIS is stopped.
+            guardian = Guardian(auto_confirm=False)
+            incident = guardian.run(scenario, output_dir=tmpdir,
+                                    print_timeline=False)
+            self.assertEqual(incident.threat_level, "RED")
+            self.assertEqual(incident.status, "STOPPED")
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+            shutil.rmtree(getattr(scenario, "self_harden_dir", ""),
+                          ignore_errors=True)
 
     def test_daily_target_eliminates_kit_and_alerts_cloud(self):
         import tempfile, shutil

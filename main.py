@@ -13,6 +13,7 @@ Usage:
     python3 main.py --scenario daily-watch
     python3 main.py --scenario daily-target
     python3 main.py --scenario hunt-report
+    python3 main.py --scenario self-harden
     python3 main.py --global-watch-live
     python3 main.py --daily-watch
     python3 main.py --all
@@ -60,7 +61,11 @@ def main():
                         "AI threats, add tripwires for HIGH/CRITICAL "
                         "items, TARGET every CRITICAL/HIGH threat "
                         "through the full 6-phase cycle in simulation "
-                        "(v1.5), update the blocklist, and write "
+                        "(v1.5), collect hard evidence and DRAFT "
+                        "anonymous reports for READY threats (v1.6), "
+                        "SEAL the evidence vault and verify every seal "
+                        "and HARDEN against attacks on AEGIS itself "
+                        "(v1.7), update the blocklist, and write "
                         "briefings/YYYY-MM-DD.md")
     args = parser.parse_args()
 
@@ -140,6 +145,36 @@ def main():
             for url, indicator, item in summary["reappeared"]:
                 print("  REAPPEARED: %s (indicator %s) in '%s'"
                       % (url, indicator, item.get("title", "")[:80]))
+        integrity = summary.get("integrity") or {}
+        print("Evidence vault (v1.7): sealed %d new file(s); "
+              "verified %d sealed file(s) - %s"
+              % (len(summary.get("sealed") or []),
+                 integrity.get("checked", 0),
+                 ("OK - all seals match, hash chain intact"
+                  if integrity.get("ok")
+                  else "TAMPERED - %s"
+                  % ", ".join(integrity.get("tampered") or []))))
+        if integrity.get("tampered"):
+            for rel in integrity["tampered"]:
+                print("  TAMPERED ALERT: the seal on %s does NOT match "
+                      "the vault ledger - the file was changed after "
+                      "it was sealed. Treat as an attack on AEGIS "
+                      "itself." % rel)
+            print("  Tamper incident: %s (status TAMPERED_DETECTED)"
+                  % summary.get("tamper_incident_id"))
+        hardening = summary.get("self_hardening") or {}
+        print("Self-hardening (v1.7): security level %d%s"
+              % (hardening.get("level", 1),
+                 (" (rose from %d today)"
+                  % hardening["level_before"]
+                  if hardening.get("rose") else " (unchanged)")))
+        for reason in hardening.get("reasons") or []:
+            print("  Hardened because: %s." % reason)
+        if hardening.get("tripwires_added"):
+            print("  New tripwire(s): %s"
+                  % ", ".join(hardening["tripwires_added"]))
+        print("  Indicators added to the blocklist: %d"
+              % hardening.get("indicators_blocked", 0))
         print("Briefing: %s" % summary["briefing_path"])
         print("Findings: %s" % summary["threats_path"])
         print("Blocklist: %s" % summary["blocklist_path"])

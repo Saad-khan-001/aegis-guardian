@@ -1,5 +1,20 @@
 # AEGIS — Future Upgrade Suggestions (beyond v1.1)
 
+## Completed in v1.7 (4 December 2026)
+- **Evidence vault & self-hardening.** Every evidence pack and
+  draft report is sealed with SHA-256 in a hash chain (mode
+  0600) and the whole vault is verified every morning - a
+  changed seal is a TAMPERED alert and a RED incident. And the
+  guardian raises its own security level by one whenever a NEW
+  attack on itself appears (supply chain, agent attack, account
+  takeover, tampered vault): new tripwire + blocklist, level
+  never goes down — see `aegis/evidence_vault.py`,
+  `aegis/self_harden.py`, `python3 main.py --daily-watch`, and
+  the `self-harden` scenario. Sealing proves tampering; it does
+  not stop an attacker with full machine access. (This was not
+  itemised in the list below; it is recorded here so the list
+  stays honest.)
+
 ## Completed in v1.6 (4 December 2026)
 - **Hunt and report — global, evidence first.** The daily watch
   now collects HARD EVIDENCE for every targeted threat (2+

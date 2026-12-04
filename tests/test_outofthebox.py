@@ -316,13 +316,15 @@ class TestTakeoverScenario(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
-    def test_ten_scenarios_listed(self):
-        # v1.6 added hunt-report as the 10th scenario.
-        self.assertEqual(len(list_scenarios()), 10)
+    def test_eleven_scenarios_listed(self):
+        # v1.6 added hunt-report as the 10th scenario; v1.7 added
+        # self-harden as the 11th.
+        self.assertEqual(len(list_scenarios()), 11)
         self.assertIn("rogue-drone-takeover", list_scenarios())
         self.assertIn("daily-watch", list_scenarios())
         self.assertIn("daily-target", list_scenarios())
         self.assertIn("hunt-report", list_scenarios())
+        self.assertIn("self-harden", list_scenarios())
 
 
 if __name__ == "__main__":

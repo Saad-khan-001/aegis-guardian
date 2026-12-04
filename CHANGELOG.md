@@ -1,5 +1,104 @@
 # AEGIS Changelog
 
+## v1.7.0 "Evidence Vault & Self-Hardening" — 4 December 2026
+
+After finding hard evidence first, the evidence itself must be
+kept SECURE - and if some agent tries to hack AEGIS, AEGIS must
+get harder and harder every day. That is what this version does:
+the evidence vault seals every pack and draft report in a
+tamper-evident hash chain and verifies it every morning, and the
+guardian raises its own security level by one whenever a new
+attack on itself appears. Sealing proves tampering; it does not
+stop an attacker with full machine access - detection is the
+protection, and the alarm is raised.
+
+### Added
+- `aegis/evidence_vault.py` (new):
+  - Seal: SHA-256 of the file contents, chained - seal =
+    SHA-256(previous seal + SHA-256(contents)) - in the ledger
+    `vault-manifest.json` (git-ignored runtime output). The
+    ledger is append-only: a file whose contents legitimately
+    changed (a pack whose score grew) gets a NEW entry chained
+    after the old one, never an edited one. Sealed files are set
+    to mode 0600 (owner-only).
+  - `seal_vault()`: seals every file in evidence/ and reports/
+    that is not yet sealed (idempotent - a second sweep seals
+    nothing new).
+  - `verify_vault()`: re-hashes every sealed file, checks the
+    chain link by link (each entry's previous_seal AND its own
+    seal recomputed), and reports {"ok", "checked", "tampered",
+    "missing", "chain_ok", "unsealed"} - unsealed files (written
+    outside the vault) are noted, not counted as tampered.
+  - `raise_tamper_incident()`: a TAMPERED vault raises a RED
+    incident (status TAMPERED_DETECTED, score 100) with the
+    exact alert text per file: "TAMPERED ALERT: the seal on
+    <file> does NOT match the vault ledger - the file was changed
+    after it was sealed. Treat as an attack on AEGIS itself."
+  - Wired into the save steps: `collect_evidence()` and
+    `draft_report()` seal the pack / draft report right after
+    writing it.
+- `aegis/self_harden.py` (new):
+  - Self-attack patterns (word-boundary matching): supply-chain
+    (supply chain, PyPI, malicious package, typosquat, dependency
+    confusion, GitHub action, ...), agent-attack (prompt
+    injection, agent hijack, autonomous agent, rogue AI,
+    jailbreak), account-takeover (stolen credentials / tokens /
+    API keys, session hijack), tool-attack (GitHub breach,
+    backdoored library, Python vulnerability, ...).
+  - `harden()`: one daily step. The level rises BY ONE when
+    something NEW appears - a pattern never seen, a new variant
+    (a keyword not seen before for a known pattern), or a
+    tampered vault. A repeat leaves the level unchanged. On a
+    rise: a tripwire for each newly hardened pattern
+    (SELF_SUPPLY_CHAIN, SELF_AGENT_ATTACK, ... - weight 40),
+    the matched items' indicators onto the blocklist, and a log
+    entry with the reasons. The level never goes down on its own.
+  - State in `self_harden_state.json` (git-ignored runtime
+    output): level (starts at 1), keywords seen per pattern,
+    tampered days, full hardening history.
+- `aegis/threat_intel.py`: `run_daily_watch()` now seals the
+  vault, verifies it (TAMPERED raises the RED incident), and
+  hardens - in that order - and the briefing gains an "Evidence
+  vault integrity" section and a "Self-hardening" section
+  (security level, what hardened, why), plus matching lines in
+  "What AEGIS did on its own". The summary dict carries
+  "sealed", "integrity", "tamper_incident_id" and
+  "self_hardening".
+- `simulator/scenarios.py`: new `self-harden` scenario (11th) -
+  a sealed evidence pack is tampered with (edited after sealing)
+  and two attacks on AEGIS itself arrive (PyPI supply-chain
+  attack, agent hijack): the vault check flags TAMPERED, the
+  level rises 1 -> 2, tripwires SELF_SUPPLY_CHAIN +
+  SELF_AGENT_ATTACK are added, the attack's indicator goes on
+  the blocklist, and the attacker (disable_monitoring +
+  forbidden_access) reaches RED and is stopped. Simulated feed,
+  no network.
+- `main.py`: `--daily-watch` now prints the vault integrity
+  result (sealed count, checked count, OK or TAMPERED with the
+  exact alert lines + the tamper incident id) and the
+  self-hardening result (security level, whether it rose, the
+  reasons, new tripwires, indicators blocked).
+- `.gitignore`: `vault-manifest.json`, `self_harden_state.json`
+  (runtime outputs, never committed).
+- Tests: `tests/test_evidence_vault.py` (new, 9 tests) +
+  `tests/test_self_harden.py` (new, 11 tests) + scenario test in
+  `tests/test_scenarios.py` + count updates in
+  `tests/test_outofthebox.py`. Full suite 220/220 pass; all 11
+  scenarios run (10 RED/STOPPED, 1 GREEN).
+
+### Honest limits (v1.7)
+- Sealing PROVES tampering; it does not PREVENT it. An attacker
+  with full access to this machine can delete the vault itself
+  (files + ledger together) - then there is nothing left to
+  verify. Detection is the protection here, not prevention, and
+  the alarm is raised the next morning. Real protection also
+  needs backups kept somewhere the attacker cannot reach.
+- The security level is a ladder of hardening steps (new
+  tripwires, new blocklist entries), not a promise that AEGIS
+  cannot be beaten. A new attack variant AEGIS has never seen
+  the keywords for is not recognised until the next day's intel
+  names it.
+
 ## v1.6.0 "Hunt and Report — Global, Evidence First" — 4 December 2026
 
 The daily watch now hunts threats on OTHER people's servers

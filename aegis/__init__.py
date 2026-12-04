@@ -1,11 +1,24 @@
 """AEGIS - Autonomous Guardian for Emergency Intervention & Shutdown.
 
-Version 1.6 "Hunt and Report - Global, Evidence First".
+Version 1.7 "Evidence Vault & Self-Hardening".
 
 A DEFENSIVE-ONLY safety system. It is a simulation and detection/response
 framework based on the 6-phase rogue-AI shutdown algorithm:
 
     WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup.
+
+v1.7 keeps the evidence SECURE and makes AEGIS harder every day.
+Every evidence pack and draft report is sealed with SHA-256 in a
+hash chain (mode 0600) and the whole vault is verified every
+morning - a changed seal is a TAMPERED alert and a RED incident.
+And every day AEGIS reviews attacks on ITSELF (supply-chain
+attacks on Python/PyPI/GitHub, AI-agent attacks, account
+takeover, a tampered vault) and raises its security level by one
+when something new appears: a new tripwire, the attack's
+indicators on the blocklist. The level never goes down - the
+guardian only ever gets harder. Sealing PROVES tampering; it does
+not stop an attacker with full machine access - detection is the
+protection, and the alarm is raised.
 
 v1.6 hunts threats on other people's servers worldwide - legally.
 Hard evidence FIRST: a threat is reported only when its evidence
@@ -54,8 +67,8 @@ command AEGIS prepared. AEGIS acts on its own in simulation; a human
 reviews the audit log after.
 """
 
-__version__ = "1.6.0"
-__codename__ = "Hunt and Report - Global, Evidence First"
+__version__ = "1.7.0"
+__codename__ = "Evidence Vault & Self-Hardening"
 
 from aegis.guardian import Guardian  # noqa: F401
 from aegis.config import VERSION, CODENAME  # noqa: F401

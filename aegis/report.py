@@ -478,4 +478,8 @@ def draft_report(pack, project_root, today=None):
     os.makedirs(reports_dir(project_root), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
+    # VAULT (v1.7): seal the draft report - SHA-256 + hash chain,
+    # mode 0600 - so a changed report is caught the next morning.
+    from aegis.evidence_vault import seal_file
+    seal_file(path, project_root, today=today)
     return path, True

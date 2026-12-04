@@ -8,3 +8,5 @@ briefings/
 evidence/
 reports/
 identity_blocklist.json
+vault-manifest.json
+self_harden_state.json
