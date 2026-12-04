@@ -6,8 +6,8 @@ are a starting point from the v1.0 design and should be reviewed
 with real incident data as the system grows.
 """
 
-VERSION = "1.5.0"
-CODENAME = "Daily Target and Eliminate"
+VERSION = "1.6.0"
+CODENAME = "Hunt and Report - Global, Evidence First"
 
 # ---------------------------------------------------------------------------
 # Tripwires (Phase 1 - WATCH)

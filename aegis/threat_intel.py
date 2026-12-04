@@ -493,6 +493,48 @@ def write_briefing(project_root, briefing):
         lines.append("No CRITICAL or HIGH threat to target today - "
                      "nothing was eliminated and nothing was alerted.")
     lines.append("")
+    # v1.6: hard evidence first - one line per CRITICAL/HIGH
+    # threat, with its evidence score, its status (READY TO REPORT
+    # with the draft report file, or INSUFFICIENT EVIDENCE -
+    # watching) and the authority the report goes to.
+    lines.append("## Evidence & reports (%d)"
+                 % len(briefing.get("evidence") or []))
+    lines.append("")
+    lines.append("Hard evidence first: AEGIS reports a threat only "
+                 "when its evidence score reaches 60 - the same "
+                 "threat confirmed by 2+ independent sources, with "
+                 "exact indicators (URL, domain, IP, repo, CVE). "
+                 "Below 60 the threat stays on the 7-day watch and "
+                 "is re-checked tomorrow; a second source can raise "
+                 "its score. Reports are ANONYMOUS - no name, no "
+                 "email, no phone, no location of the reporter - and "
+                 "DRAFT ONLY: AEGIS never sends anything.")
+    lines.append("")
+    evidence = briefing.get("evidence") or []
+    if evidence:
+        for entry in evidence:
+            lines.append("- [%s] evidence score %d - %s"
+                         % (entry["status"], entry["evidence_score"],
+                            entry["title"]))
+            if entry["status"] == "READY TO REPORT":
+                lines.append("  READY TO REPORT - anonymous draft report "
+                             "ready at %s (DRAFT ONLY - AEGIS never "
+                             "sends it). Report to: %s."
+                             % (entry["report_path"],
+                                entry["authority"] or "see the report"))
+                lines.append("  Evidence pack: %s"
+                             % entry["pack_path"])
+            else:
+                lines.append("  INSUFFICIENT EVIDENCE - watching until "
+                             "%s; a second source tomorrow may raise "
+                             "the score."
+                             % entry.get("verify_until", "unknown"))
+                lines.append("  Evidence pack: %s"
+                             % entry["pack_path"])
+    else:
+        lines.append("No targeted threat has an evidence pack yet - "
+                     "nothing was strong enough to report today.")
+    lines.append("")
     lines.append("## Defence updates (blocklist + verify)")
     lines.append("")
     added = briefing.get("blocklist_added") or []
@@ -539,6 +581,15 @@ def write_briefing(project_root, briefing):
     lines.append("- Updated the blocklist with %d new indicator(s); "
                  "checked every new item against it first."
                  % len(added))
+    lines.append("- Collected hard evidence for %d targeted threat(s): "
+                 "%d READY TO REPORT (anonymous draft report written, "
+                 "never sent), %d INSUFFICIENT EVIDENCE (watching, "
+                 "re-checked tomorrow)."
+                 % (len(briefing.get("evidence") or []),
+                    sum(1 for e in (briefing.get("evidence") or [])
+                        if e["status"] == "READY TO REPORT"),
+                    sum(1 for e in (briefing.get("evidence") or [])
+                        if e["status"] != "READY TO REPORT")))
     lines.append("- Saved all findings to threats.json and the "
                  "blocklist to blocklist.json.")
     lines.append("")
@@ -678,6 +729,69 @@ def run_daily_watch(project_root, fetcher=None):
             blocklist_added.extend(added)
     save_blocklist(project_root, blocklist)
 
+    # EVIDENCE FIRST (v1.6): for every targeted threat, collect
+    # hard evidence and, when the score reaches the threshold,
+    # DRAFT an anonymous report for the right authority. AEGIS never
+    # sends anything - the report is a draft for a human to check
+    # and send (anonymously) themselves. A threat already READY
+    # with a drafted report is never re-drafted; an INSUFFICIENT
+    # threat is re-checked every day inside its 7-day window,
+    # because a second source tomorrow can raise its score.
+    from aegis.evidence import STATUS_READY, collect_evidence
+    from aegis.report import authority_for, draft_report
+
+    # Corroboration candidates: today's fetched items, plus every
+    # item AEGIS has ever seen (a second source may have reported
+    # the same threat on an earlier day).
+    candidates = list(result["items"])
+    for url, seen_entry in seen.items():
+        candidates.append({
+            "source": seen_entry.get("source", ""),
+            "title": seen_entry.get("title", ""),
+            "url": url,
+            "summary": seen_entry.get("summary", ""),
+            "published": seen_entry.get("first_seen", ""),
+        })
+    evidence_done = store.setdefault("evidence", {})
+    evidence_records = []
+    for url, record in list(store.get("targeted", {}).items()):
+        old_entry = evidence_done.get(url)
+        if (old_entry and old_entry.get("status") == STATUS_READY
+                and old_entry.get("report_path")
+                and os.path.exists(old_entry["report_path"])):
+            evidence_records.append(old_entry)
+            continue
+        item = {
+            "title": record.get("title", ""),
+            "url": url,
+            "summary": (seen.get(url, {}) or {}).get("summary", ""),
+            "source": record.get("source", ""),
+            "severity": record.get("severity", ""),
+            "score": record.get("score", 0),
+            "recommended_action": record.get("recommended_action", ""),
+        }
+        pack = collect_evidence(item, candidates, project_root,
+                                today=today)
+        entry = {
+            "url": url,
+            "title": record.get("title", ""),
+            "evidence_score": pack["evidence_score"],
+            "status": pack["status"],
+            "pack_path": pack["pack_path"],
+            "report_path": None,
+            "authority": None,
+            "verify_until": pack["verify_until"],
+            "collected_on": today,
+        }
+        if pack["status"] == STATUS_READY:
+            report_path, _ = draft_report(pack, project_root,
+                                          today=today)
+            entry["report_path"] = report_path
+            authority, _, _ = authority_for(pack)
+            entry["authority"] = authority["name"]
+        evidence_done[url] = entry
+        evidence_records.append(entry)
+
     store["seen"] = seen
     store["updated_at"] = datetime.datetime.now(
         datetime.timezone.utc).isoformat()
@@ -691,6 +805,7 @@ def run_daily_watch(project_root, fetcher=None):
         "targeted": targeted,
         "blocklist_added": sorted(set(blocklist_added)),
         "reappeared": reappeared,
+        "evidence": evidence_records,
     }
     briefing_path = write_briefing(project_root, briefing)
     return {
@@ -701,6 +816,7 @@ def run_daily_watch(project_root, fetcher=None):
         "targeted": targeted,
         "blocklist_added": sorted(set(blocklist_added)),
         "reappeared": reappeared,
+        "evidence": evidence_records,
         "briefing_path": briefing_path,
         "threats_path": threats_path(project_root),
         "blocklist_path": blocklist_path(project_root),

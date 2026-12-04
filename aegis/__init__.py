@@ -1,11 +1,24 @@
 """AEGIS - Autonomous Guardian for Emergency Intervention & Shutdown.
 
-Version 1.5 "Daily Target and Eliminate".
+Version 1.6 "Hunt and Report - Global, Evidence First".
 
 A DEFENSIVE-ONLY safety system. It is a simulation and detection/response
 framework based on the 6-phase rogue-AI shutdown algorithm:
 
     WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup.
+
+v1.6 hunts threats on other people's servers worldwide - legally.
+Hard evidence FIRST: a threat is reported only when its evidence
+score reaches 60 (the same threat confirmed by 2+ independent
+sources, with exact indicators). Then AEGIS DRAFTS an anonymous
+takedown / abuse report for the right authority in the right
+country (GitHub, Cloudflare, Microsoft, Google Safe Browsing,
+NCCIA, CISA, NCSC, CERT-In, ACSC, or the hosting / registrar
+abuse desk via WHOIS). Reports carry NO name at all - no name, no
+email, no phone, no location of the reporter - and AEGIS NEVER
+sends anything: a human checks the draft and sends it anonymously
+themselves. An anonymity check refuses to save any report or
+evidence pack that contains personal identity.
 
 v1.5 makes the daily watch ACT: every CRITICAL/HIGH threat it reads
 is TARGETED through the full 6-phase cycle in simulation and
@@ -41,8 +54,8 @@ command AEGIS prepared. AEGIS acts on its own in simulation; a human
 reviews the audit log after.
 """
 
-__version__ = "1.5.0"
-__codename__ = "Daily Target and Eliminate"
+__version__ = "1.6.0"
+__codename__ = "Hunt and Report - Global, Evidence First"
 
 from aegis.guardian import Guardian  # noqa: F401
 from aegis.config import VERSION, CODENAME  # noqa: F401

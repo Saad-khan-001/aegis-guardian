@@ -1,6 +1,6 @@
 # AEGIS — Autonomous Guardian for Emergency Intervention & Shutdown
 
-**Version 1.5 "Daily Target and Eliminate" — a defensive safety system.**
+**Version 1.6 "Hunt and Report — Global, Evidence First" — a defensive safety system.**
 
 AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
 
@@ -8,6 +8,18 @@ AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
 WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup
 ```
 
+v1.6 hunts threats on other people's servers worldwide — legally.
+Hard evidence FIRST: a threat is reported only when its evidence
+score reaches 60 (the same threat confirmed by 2+ independent
+sources, with exact indicators). Then AEGIS DRAFTS an anonymous
+takedown / abuse report for the right authority in the right
+country (GitHub, Cloudflare, Microsoft, Google Safe Browsing,
+NCCIA, CISA, NCSC, CERT-In, ACSC, or the hosting / registrar abuse
+desk via WHOIS) — and never sends it. Reports carry NO name at
+all: no name, no email, no phone, no location of the reporter, so
+reporting a threat cannot get the reporter in trouble. An
+anonymity check refuses to save any report or evidence pack that
+contains personal identity.
 v1.5 makes the daily watch ACT: it does not just FIND threats, it
 TARGETS and ELIMINATES them early, every day. Every CRITICAL or
 HIGH threat the watch reads goes through the full 6-phase guardian
@@ -277,6 +289,17 @@ aegis/
                          threat entities from intel items, out-of-the-box
                          plan per threat, recommended actions, blocklist
                          (add / hit / reappearance), idempotent targeting
+  evidence.py            v1.6 hard evidence first: corroboration by 2+
+                         independent sources, evidence score 0-100,
+                         threshold 60, evidence packs (JSON)
+  report.py              v1.6 global authority mapping, anonymous draft
+                         reports (DRAFT ONLY, never sent), anonymity
+                         check (refuses any report with personal
+                         identity)
+  authorities.json       v1.6 global abuse / takedown contacts, all
+                         verified live 4 Dec 2026 (GitHub, Cloudflare,
+                         MSRC, Safe Browsing, NCCIA, FIA, CISA, NCSC,
+                         CERT-In, ACSC, ENISA route, WHOIS fallback)
   isolator.py            Phase 3 ISOLATE - min-cut strategy (block-all
                          fallback) + firewall commands as text prepared
                          by AEGIS (never run); aircraft are only flagged
@@ -290,8 +313,8 @@ aegis/
                          action (v1.4) + post-quantum response +
                          quantum sensing notes
 simulator/
-  scenarios.py           the 9 scenarios (incl. daily-watch, v1.4, and
-                         daily-target, v1.5)
+  scenarios.py           the 10 scenarios (incl. daily-watch, v1.4,
+                         daily-target, v1.5, and hunt-report, v1.6)
   run_scenario.py        scenario runner
 tests/
   test_watcher.py        tripwires, scoring, levels, Bayesian scoring
@@ -310,6 +333,11 @@ tests/
                          indicators + blocklist, targeting end to end,
                          idempotency, upgrade path (seen-but-untargeted),
                          reappearance, briefing action lines
+  test_hunt_report.py    v1.6 corroboration + evidence scoring, threshold,
+                         authority mapping, anonymous draft reports,
+                         anonymity check (email / phone / CNIC /
+                         reported-by / first-person), idempotency,
+                         briefing evidence section
 CHANGELOG.md             version history
 UPGRADES.md              future upgrade suggestions beyond v1.1
 incidents/               incident reports (created when scenarios run)
@@ -319,8 +347,105 @@ threats.json             seen threats + auto-tripwires (created by
 blocklist.json           v1.5 defence blocklist: domains, repos, IPs and
                          CVEs from targeted threats (created by
                          --daily-watch; never committed)
+evidence/                v1.6 evidence packs (one JSON per targeted
+                         threat, created by --daily-watch; never
+                         committed)
+reports/                 v1.6 anonymous DRAFT takedown / abuse reports
+                         (one Markdown file per READY threat, created
+                         by --daily-watch; never sent, never committed)
+identity_blocklist.json  v1.6 local-only identity strings for the
+                         anonymity check (created on the reporter's own
+                         machine; never committed, never sent)
 aegis.log                audit log (created when scenarios run)
 ```
+
+## What v1.6 adds (and what it does not)
+
+- **Hunt and report — global, evidence first
+  (`aegis/evidence.py`, `aegis/report.py`,
+  `aegis/authorities.json`).** v1.5 targeted threats on AEGIS's own
+  side. v1.6 goes after threats on OTHER people's servers worldwide
+  — legally. For every targeted CRITICAL/HIGH threat AEGIS collects
+  HARD EVIDENCE first: exact indicators (URL, domain, IP, repo,
+  CVE id) and the same threat confirmed by 2+ INDEPENDENT sources
+  (different feeds, or a feed plus an official advisory). Evidence
+  score 0-100: +25 per independent source (max 50), +10 per
+  indicator type present (max 40), +20 when an official advisory
+  (NVD / CISA KEV / CVE) backs it. Threshold 60: score >= 60 is
+  READY TO REPORT; below is INSUFFICIENT EVIDENCE — the threat
+  stays on the 7-day watch and is re-checked the next day, because
+  a second source tomorrow can raise its score. Evidence packs are
+  saved as JSON in `evidence/` (git-ignored runtime output).
+- **The global authority directory (`aegis/authorities.json`,
+  committed).** Public, well-known abuse / takedown contacts,
+  every one verified live from public pages on 4 Dec 2026: GitHub
+  abuse form, Cloudflare abuse form, Microsoft MSRC (portal +
+  secure@microsoft.com), Google Safe Browsing (phishing + malware
+  forms), Pakistan NCCIA (helpline 1799 + complaint portal) and
+  FIA (general complaints), US CISA (report@cisa.gov), UK NCSC
+  (report@phishing.gov.uk + scam-site form), India CERT-In
+  (incident@cert-in.org.in + portal), Australia ACSC (ReportCyber
+  on cyber.gov.au), and the EU route (ENISA takes no public
+  reports — the national CSIRT of the affected member state
+  decides). The fallback is the hosting provider / registrar abuse
+  desk, found via WHOIS — never guessed. The directory maps threat
+  type + platform + country to the right authority: a GitHub repo
+  goes to GitHub, a Microsoft product flaw goes to MSRC, a named
+  victim country goes to that country's national authority, a
+  malicious URL goes to Google Safe Browsing (browser warning)
+  with Cloudflare as a secondary. Two contacts were deliberately
+  NOT included as email routes: Cloudflare abuse email (Cloudflare
+  says emailed complaints are generally not processed — the form
+  is the route) and a GitHub abuse email (GitHub publishes none —
+  the form is the route).
+- **Anonymous draft reports (`reports/`, git-ignored runtime
+  output).** For every READY threat AEGIS drafts a takedown /
+  abuse report as text (Markdown + a plain email body in one
+  file): what happened, the evidence list with links and dates,
+  the evidence score, the indicators, exactly what AEGIS asks the
+  authority to do (take down / block / investigate), and the
+  anonymous reporter line — "Reported anonymously via AEGIS
+  Guardian (automated defensive threat-intelligence system)". The
+  report describes the THREAT only, never the reporter.
+- **AEGIS NEVER sends anything.** Every report file says DRAFT —
+  NOT SENT, and carries a short "How to send anonymously" note:
+  send it through the authority's anonymous tip / abuse form,
+  never from a personal email account, never add personal details.
+  A human checks the draft and sends it themselves — or does not
+  send it at all.
+- **The anonymity check (`aegis/report.py`).** Before ANY report
+  or evidence pack is saved, the check scans its full text and
+  REFUSES to save it if any personal identity is found: any email
+  address, any CNIC-shaped number, any phone-like number (IPs,
+  CVE ids, dates and version numbers are excluded), any "reported
+  by <name>" line, any first-person reporter phrase ("my name
+  is", "I live in", ...), any reporter-location phrase, and any
+  string from the local identity blocklist
+  (`identity_blocklist.json` — local only, git-ignored, never
+  committed, never sent anywhere). No personal data is hard-coded
+  in the shipped code: this code lives in a public repository, so
+  the reporter's identity must not be in it. The authority's own
+  published contacts (their emails and phone numbers) are allowed
+  — they are public and are meant to be in the report.
+- **The daily briefing gains an "Evidence & reports" section.**
+  One line per CRITICAL/HIGH threat: evidence score, status
+  (READY TO REPORT with the draft report file and the authority,
+  or INSUFFICIENT EVIDENCE — watching until the verify date), and
+  the authority the report goes to.
+- **New scenario `hunt-report`.** A simulated feed: a fake MCP
+  server kit with strong evidence (2 independent sources +
+  CVE-2026-1234 → evidence 100, READY TO REPORT, anonymous draft
+  report for GitHub) and an AI agent update with weak evidence (1
+  source, no indicators → evidence 25, INSUFFICIENT EVIDENCE,
+  watching). No network in tests.
+- **What v1.6 does NOT add:** any sending. AEGIS still never
+  emails, messages or contacts any authority, host or platform —
+  it only drafts. It still never hacks, never breaks into another
+  computer, never attacks. A READY report is a draft with evidence,
+  not an accusation proven in court — the authority decides what
+  happens. And two articles about the same threat still produce
+  two reports (one per article) — dedupe by threat identity is
+  future work.
 
 ## What v1.5 adds (and what it does not)
 

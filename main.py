@@ -12,6 +12,7 @@ Usage:
     python3 main.py --scenario rogue-drone-takeover
     python3 main.py --scenario daily-watch
     python3 main.py --scenario daily-target
+    python3 main.py --scenario hunt-report
     python3 main.py --global-watch-live
     python3 main.py --daily-watch
     python3 main.py --all
@@ -114,6 +115,27 @@ def main():
                       % (plan.get("name"), plan.get("gate_status")))
         print("Blocklist indicators added: %d"
               % len(summary.get("blocklist_added") or []))
+        evidence = summary.get("evidence") or []
+        ready = [e for e in evidence
+                 if e["status"] == "READY TO REPORT"]
+        waiting = [e for e in evidence
+                   if e["status"] != "READY TO REPORT"]
+        print("Evidence (v1.6, hard evidence first): %d targeted "
+              "threat(s) scored (%d READY TO REPORT, %d INSUFFICIENT "
+              "EVIDENCE - watching)" % (len(evidence), len(ready),
+                                        len(waiting)))
+        for entry in evidence:
+            print("  [%s] evidence %d - %s"
+                  % (entry["status"], entry["evidence_score"],
+                     entry["title"]))
+            if entry["status"] == "READY TO REPORT":
+                print("      Anonymous draft report: %s (DRAFT ONLY - "
+                      "AEGIS never sends it). Report to: %s"
+                      % (entry["report_path"], entry["authority"]))
+            else:
+                print("      Watching until %s - a second source "
+                      "tomorrow may raise the score."
+                      % entry.get("verify_until", "unknown"))
         if summary.get("reappeared"):
             for url, indicator, item in summary["reappeared"]:
                 print("  REAPPEARED: %s (indicator %s) in '%s'"

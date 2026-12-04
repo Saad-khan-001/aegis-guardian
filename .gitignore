@@ -5,3 +5,6 @@ incidents/
 threats.json
 blocklist.json
 briefings/
+evidence/
+reports/
+identity_blocklist.json

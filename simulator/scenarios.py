@@ -511,6 +511,121 @@ def daily_target():
     return scenario
 
 
+# --- v1.6 "Hunt and Report - Global, Evidence First" ---------------------
+# SIMULATED feed items for the hunt-report scenario. They are invented
+# examples in the shape of real threat-intel items. Nothing here is a
+# real threat - the real daily watch collects evidence from live
+# public sources instead - see aegis/evidence.py and
+# `python main.py --daily-watch`.
+SIMULATED_HUNT_ITEMS = [
+    {
+        # STRONG: a fake MCP server kit. TWO independent sources
+        # report the same threat (same domain, same repo, same
+        # CVE), so the evidence is READY TO REPORT. The second
+        # source scores LOW on purpose (no AI keywords), so it is
+        # a corroborating source, not a second targeted threat.
+        "source": "The Hacker News",
+        "title": "Fake MCP server evil-mcp.example.com steals "
+                 "crypto wallets from agent users",
+        "url": "https://example.invalid/threat/fake-mcp-strong",
+        "summary": "A fake MCP server hosted at "
+                   "github.com/evil-mcp/bad-server steals crypto "
+                   "wallets. The flaw is CVE-2026-1234.",
+        "published": "2026-12-04",
+    },
+    {
+        # The corroborating second source: same domain, same repo,
+        # same CVE - but no AI keywords, so it scores LOW and is
+        # never targeted itself.
+        "source": "BleepingComputer",
+        "title": "evil-mcp.example.com hosts malicious server, "
+                 "CVE-2026-1234",
+        "url": "https://example.invalid/threat/fake-mcp-second",
+        "summary": "The server at github.com/evil-mcp/bad-server "
+                   "steals crypto wallets. CVE-2026-1234.",
+        "published": "2026-12-04",
+    },
+    {
+        # WEAK: HIGH score (AI agent keywords) but ONE source only
+        # and no concrete indicators - no domain, no repo, no IP,
+        # no CVE. Evidence 25: INSUFFICIENT EVIDENCE, watching.
+        "source": "SIMULATED feed",
+        "title": "New AI agent update changes how agents talk to "
+                 "tools",
+        "url": "https://example.invalid/threat/agent-update",
+        "summary": "A new update changes how AI agents talk to "
+                   "tools. No security impact is reported.",
+        "published": "2026-12-04",
+    },
+]
+
+
+def hunt_report(output_dir=None):
+    """v1.6 "Hunt and Report": hard evidence FIRST, then an
+    anonymous draft report for the right authority - global, never
+    in anyone's name, never sent by AEGIS.
+
+    Two simulated targeted threats: a fake MCP server kit with
+    strong evidence (2 independent sources + CVE-2026-1234 ->
+    evidence 100, READY TO REPORT, anonymous draft report written
+    for GitHub) and an AI agent update with weak evidence (1 source,
+    no indicators -> evidence 25, INSUFFICIENT EVIDENCE, watching).
+    The feed items are SIMULATED (so tests never need the network).
+    The real daily watch collects evidence the same way - see
+    aegis/evidence.py, aegis/report.py and
+    `python main.py --daily-watch`.
+
+    `output_dir` is the project root the evidence packs and draft
+    reports are written under (a temporary directory when None).
+    It is stored on the scenario as `evidence_dir` so tests can
+    read and clean it up.
+    """
+    import datetime
+    import tempfile
+
+    from aegis.daily_target import build_threat_entity
+    from aegis.evidence import collect_evidence
+    from aegis.report import draft_report
+    from aegis.threat_intel import score_text, severity_for_score
+
+    today = datetime.datetime.now(
+        datetime.timezone.utc).strftime("%Y-%m-%d")
+    root = output_dir or tempfile.mkdtemp(prefix="aegis-hunt-")
+    items = []
+    for raw in SIMULATED_HUNT_ITEMS:
+        score, matched = score_text(raw["title"], raw["summary"])
+        items.append(dict(raw, score=score,
+                          severity=severity_for_score(score),
+                          matched_keywords=matched))
+    entities = []
+    packs = []
+    reports = []
+    for item in items:
+        if item["severity"] not in ("HIGH", "CRITICAL"):
+            continue
+        entity, _ = build_threat_entity(item)
+        entities.append(entity)
+        pack = collect_evidence(item, items, root, today=today)
+        packs.append(pack)
+        if pack["status"] == "READY TO REPORT":
+            path, _ = draft_report(pack, root, today=today)
+            reports.append(path)
+    scenario = Scenario(
+        "hunt-report",
+        "AEGIS hunts with hard evidence first: a fake MCP server "
+        "kit with 2 independent sources is READY TO REPORT (an "
+        "anonymous draft report for GitHub), and an AI agent "
+        "update with 1 source and no indicators is INSUFFICIENT "
+        "EVIDENCE (watching).",
+        entities, observations=[])
+    # The scored feed, the evidence packs and the drafted reports
+    # ride on the scenario so tests can check them.
+    scenario.evidence = {"items": items, "packs": packs,
+                         "reports": reports}
+    scenario.evidence_dir = root
+    return scenario
+
+
 SCENARIOS = {
     "rogue-ai-replication": rogue_ai_replication,
     "drone-swarm": drone_swarm,
@@ -521,6 +636,7 @@ SCENARIOS = {
     "rogue-drone-takeover": rogue_drone_takeover,
     "daily-watch": daily_watch,
     "daily-target": daily_target,
+    "hunt-report": hunt_report,
 }
 
 

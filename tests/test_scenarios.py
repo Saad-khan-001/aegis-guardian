@@ -9,16 +9,16 @@ from simulator.scenarios import list_scenarios, get_scenario
 
 
 class TestScenarios(unittest.TestCase):
-    def test_all_nine_scenarios_defined(self):
+    def test_all_ten_scenarios_defined(self):
         # v1.4 added daily-watch as the 8th scenario; v1.5 added
-        # daily-target as the 9th.
+        # daily-target as the 9th; v1.6 added hunt-report as the 10th.
         names = list_scenarios()
-        self.assertEqual(len(names), 9)
+        self.assertEqual(len(names), 10)
         for expected in ("rogue-ai-replication", "drone-swarm",
                          "robot-dog", "benign-delivery",
                          "quantum-intercept", "global-watch",
                          "rogue-drone-takeover", "daily-watch",
-                         "daily-target"):
+                         "daily-target", "hunt-report"):
             self.assertIn(expected, names)
 
     def test_daily_target_eliminates_kit_and_alerts_cloud(self):
@@ -53,6 +53,54 @@ class TestScenarios(unittest.TestCase):
                                 for a in incident.actions))
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_hunt_report_ready_and_insufficient(self):
+        import tempfile, shutil
+        from aegis.report import (ANONYMOUS_LINE, allowed_contacts,
+                                  authority_for, check_anonymity)
+        tmpdir = tempfile.mkdtemp()
+        scenario = None
+        try:
+            scenario = get_scenario("hunt-report")
+            # The scenario writes its evidence packs and draft
+            # reports under its own temp dir (not this tmpdir) -
+            # clean that one up too.
+            evidence = scenario.evidence
+            self.assertEqual(len(evidence["items"]), 3)
+            packs = evidence["packs"]
+            self.assertEqual(len(packs), 2)
+            # Fake MCP server kit: 2 independent sources + CVE ->
+            # evidence 100, READY TO REPORT, one anonymous draft.
+            strong = packs[0]
+            self.assertEqual(strong["evidence_score"], 100)
+            self.assertEqual(strong["status"], "READY TO REPORT")
+            self.assertEqual(len(evidence["reports"]), 1)
+            with open(evidence["reports"][0], encoding="utf-8") as f:
+                report_text = f.read()
+            self.assertIn("DRAFT (NOT SENT)", report_text)
+            self.assertIn(ANONYMOUS_LINE, report_text)
+            self.assertIn("How to send this anonymously", report_text)
+            self.assertIn("GitHub", report_text)
+            # No reporter identity: the authority's own published
+            # contacts are allowed, everything else is refused.
+            authority, secondaries, _ = authority_for(strong)
+            self.assertTrue(check_anonymity(
+                report_text, tmpdir,
+                allow=allowed_contacts(authority, secondaries)))
+            # AI agent update: 1 source, no indicators -> evidence
+            # 25, INSUFFICIENT EVIDENCE, no report drafted.
+            weak = packs[1]
+            self.assertEqual(weak["evidence_score"], 25)
+            self.assertEqual(weak["status"], "INSUFFICIENT EVIDENCE")
+            guardian = Guardian(auto_confirm=False)
+            incident = guardian.run(scenario, output_dir=tmpdir,
+                                    print_timeline=False)
+            self.assertEqual(incident.threat_level, "RED")
+            self.assertEqual(incident.status, "STOPPED")
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+            shutil.rmtree(getattr(scenario, "evidence_dir", ""),
+                          ignore_errors=True)
 
     def test_daily_watch_adds_tripwire_and_stops_agent(self):
         import tempfile, shutil

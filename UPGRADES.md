@@ -1,5 +1,20 @@
 # AEGIS — Future Upgrade Suggestions (beyond v1.1)
 
+## Completed in v1.6 (4 December 2026)
+- **Hunt and report — global, evidence first.** The daily watch
+  now collects HARD EVIDENCE for every targeted threat (2+
+  independent sources, exact indicators, score 0-100, threshold
+  60) and DRAFTS an anonymous takedown / abuse report for the
+  right authority in the right country (global directory, all
+  contacts verified live 4 Dec 2026) — see `aegis/evidence.py`,
+  `aegis/report.py`, `aegis/authorities.json`,
+  `python3 main.py --daily-watch`, and the `hunt-report`
+  scenario. Reports carry NO name at all and are DRAFT ONLY:
+  AEGIS never sends anything, and an anonymity check refuses to
+  save any report or evidence pack containing personal identity.
+  (This was not itemised in the list below; it is recorded here
+  so the list stays honest.)
+
 ## Completed in v1.5 (4 December 2026)
 - **Daily target and eliminate.** The daily watch now TARGETS
   every CRITICAL/HIGH threat through the full 6-phase cycle in
