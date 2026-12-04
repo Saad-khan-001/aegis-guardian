@@ -3,4 +3,5 @@ __pycache__/
 aegis.log
 incidents/
 threats.json
+blocklist.json
 briefings/

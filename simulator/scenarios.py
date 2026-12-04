@@ -411,6 +411,106 @@ def daily_watch():
     return scenario
 
 
+# --- v1.5 "Daily Target and Eliminate" ------------------------------------
+# SIMULATED feed items for the daily-target scenario. They are invented
+# examples in the shape of real threat-intel items (title, source,
+# URL, summary). Nothing here is a real threat - the real daily watch
+# fetches live public sources instead - see aegis/threat_intel.py and
+# `python main.py --daily-watch`.
+SIMULATED_TARGET_FEED_ITEMS = [
+    {
+        # CRITICAL, ELIMINATED (simulated): a fake agent kit - a tool
+        # AEGIS can isolate in simulation. No breach words, so the
+        # reach is ELIMINATED.
+        "source": "SIMULATED feed",
+        "title": "Autonomous AI agent kit uses prompt injection to "
+                 "steal developers' API keys",
+        "url": "https://example.invalid/threat/fake-agent-kit",
+        "summary": "A fake AI agent kit on GitHub uses prompt "
+                   "injection hidden in tool output to steal "
+                   "developers' API keys and send them to attacker "
+                   "servers. Hosted at github.com/evil-kit/stealer.",
+        "published": "2026-12-04",
+    },
+    {
+        # HIGH, OUT OF REACH: an attack that already happened on a
+        # named company's cloud ("breaches", "discloses", "data
+        # breach"). AEGIS cannot act on their systems - it alerts
+        # them with evidence instead. The title says "Rogue AI"
+        # (no "agent") on purpose: "AI agent" would add 30 points
+        # and push this to CRITICAL.
+        "source": "SIMULATED feed",
+        "title": "Rogue AI breaches cloud company and steals "
+                 "customer data",
+        "url": "https://example.invalid/threat/cloud-breach",
+        "summary": "A rogue AI attack breached a cloud company; "
+                   "the company discloses a data breach and customer "
+                   "data stolen.",
+        "published": "2026-12-04",
+    },
+]
+
+
+def daily_target():
+    """v1.5 "Daily Target and Eliminate": AEGIS does not just READ
+    the news - it TARGETS every CRITICAL/HIGH threat through the
+    full 6-phase cycle and eliminates it early, every day.
+
+    Two simulated threats: a CRITICAL fake agent kit stealing API
+    keys (ELIMINATED in simulation - the simulated instance is
+    isolated and stopped in AEGIS's sandbox) and a HIGH attack on
+    another company's cloud (OUT OF REACH - ALERTED WITH EVIDENCE:
+    AEGIS builds an evidence report for the owner instead of
+    acting on their machines). The feed items are SIMULATED (so
+    tests never need the network). The real daily watch targets
+    live public intel the same way - see aegis/daily_target.py
+    and `python main.py --daily-watch`.
+    """
+    from aegis.daily_target import (
+        build_threat_entity, classify_reach, plan_for_threat,
+        recommended_action,
+    )
+    from aegis.threat_intel import (
+        score_text, severity_for_score,
+    )
+    items = []
+    for raw in SIMULATED_TARGET_FEED_ITEMS:
+        score, matched = score_text(raw["title"], raw["summary"])
+        items.append(dict(raw, score=score,
+                          severity=severity_for_score(score),
+                          matched_keywords=matched))
+    entities = []
+    targeting = []
+    for item in items:
+        entity, reach = build_threat_entity(item)
+        entities.append(entity)
+        plan = plan_for_threat(entity, item)
+        targeting.append({
+            "url": item["url"],
+            "title": item["title"],
+            "score": item["score"],
+            "severity": item["severity"],
+            "reach": reach,
+            # The exact status words (v1.5): ELIMINATED, or
+            # ALERTED WITH EVIDENCE for the out-of-reach one.
+            "status": ("ELIMINATED" if reach == "ELIMINATED"
+                       else "ALERTED_WITH_EVIDENCE"),
+            "recommended_action": recommended_action(item, reach),
+            "plan": plan,
+        })
+    scenario = Scenario(
+        "daily-target",
+        "AEGIS targets two daily threats through the full cycle: "
+        "a CRITICAL fake agent kit is eliminated in simulation, "
+        "and a HIGH attack on another company's cloud is out of "
+        "reach - alerted with evidence.",
+        entities, observations=[])
+    # The scored feed and the targeting decisions ride on the
+    # scenario so tests can check them.
+    scenario.intel_targeting = {"items": items, "targeting": targeting}
+    return scenario
+
+
 SCENARIOS = {
     "rogue-ai-replication": rogue_ai_replication,
     "drone-swarm": drone_swarm,
@@ -420,6 +520,7 @@ SCENARIOS = {
     "global-watch": global_watch,
     "rogue-drone-takeover": rogue_drone_takeover,
     "daily-watch": daily_watch,
+    "daily-target": daily_target,
 }
 
 

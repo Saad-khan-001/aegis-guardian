@@ -36,6 +36,9 @@ class Incident:
         self.quantum_response = None  # v1.1: post-quantum response record
         self.osint = None         # v1.2: public air-traffic scan summary
         self.out_of_the_box = None  # v1.3: neutralisation plans record
+        self.daily_target = None  # v1.5: daily-target record (status,
+                                  # plan, recommended action) for a
+                                  # threat targeted by the daily watch
         self.actions = []          # every ISOLATE / STOP action, in order
         self.approvals = []        # human approvals, in order
         self.verify_results = {}   # entity id -> VERIFY result
@@ -74,6 +77,7 @@ class Incident:
             "quantum_response": self.quantum_response,
             "osint": self.osint,
             "out_of_the_box": self.out_of_the_box,
+            "daily_target": self.daily_target,
             "actions": self.actions,
             "approvals": self.approvals,
             "verify_results": self.verify_results,
@@ -167,6 +171,31 @@ class Incident:
                 else:
                     lines.append("    No plan chosen - no neutralisation "
                                  "primitive applies to this kind.")
+        if self.daily_target:
+            dt = self.daily_target
+            lines.append("")
+            lines.append("Daily target (v1.5) - AEGIS targeted this threat "
+                         "from the daily intel watch:")
+            lines.append("  - Status: %s" % dt.get("status"))
+            lines.append("  - Reach: %s" % dt.get("reach"))
+            lines.append("  - Targeted on: %s (verify until %s)"
+                         % (dt.get("targeted_on"), dt.get("verify_until")))
+            if dt.get("reappeared_on"):
+                lines.append("  - REAPPEARED on: %s" % dt["reappeared_on"])
+            lines.append("  - Recommended action: %s"
+                         % dt.get("recommended_action"))
+            plan = dt.get("plan") or {}
+            if plan:
+                lines.append("  - Out-of-the-box plan (SIMULATED): %s "
+                             "(score %.1f, legality %s - %s)"
+                             % (plan.get("name"), plan.get("score", 0),
+                                plan.get("legality"),
+                                plan.get("gate_status")))
+                lines.append("    %s" % plan.get("simulation_outcome"))
+                lines.append("    %s" % plan.get("borrowed_hands"))
+            if dt.get("blocklist_indicators"):
+                lines.append("  - Added to blocklist: %s"
+                             % ", ".join(dt["blocklist_indicators"]))
         lines.append("")
         lines.append("Actions taken (%d):" % len(self.actions))
         for a in self.actions:

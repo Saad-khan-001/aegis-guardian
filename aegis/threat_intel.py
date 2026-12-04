@@ -106,6 +106,10 @@ _KEYWORD_PATTERNS = [
 # A HIGH or CRITICAL item automatically becomes a tripwire.
 AUTO_TRIPWIRE_MIN_SCORE = 40
 
+# v1.5: a blocklist hit adds this much to an item's score (capped
+# at 100) - a threat seen before is more dangerous the second time.
+BLOCKLIST_HIT_BONUS = 25
+
 
 def score_text(title, summary):
     """Score one item. Returns (score 0-100, [matched phrases]).
@@ -368,6 +372,14 @@ def threats_path(project_root):
     return os.path.join(project_root, "threats.json")
 
 
+def blocklist_path(project_root):
+    """aegis/blocklist.json - the v1.5 defence blocklist (runtime
+    output, never committed - see .gitignore). Defined here next to
+    threats_path so the daily watch can report it; daily_target.py
+    imports it from here."""
+    return os.path.join(project_root, "blocklist.json")
+
+
 def load_threats(project_root):
     """Load threats.json, or an empty store when it does not exist."""
     path = threats_path(project_root)
@@ -430,8 +442,74 @@ def write_briefing(project_root, briefing):
             if item["matched_keywords"]:
                 lines.append("  Keywords: %s"
                              % ", ".join(item["matched_keywords"]))
+            if item.get("blocklist_hit"):
+                lines.append("  BLOCKLIST HIT: %s - seen before, score "
+                             "raised by %d."
+                             % (", ".join(item["blocklist_hit"]),
+                                BLOCKLIST_HIT_BONUS))
     else:
         lines.append("No new threats today.")
+    lines.append("")
+    # v1.5: what AEGIS DID about the dangerous ones - one action
+    # line per CRITICAL/HIGH threat, with the exact status words.
+    lines.append("## AEGIS action today - targeted threats (%d)"
+                 % len(briefing.get("targeted") or []))
+    lines.append("")
+    targeted = briefing.get("targeted") or []
+    if targeted:
+        for record in targeted:
+            lines.append("- [%s] score %d - %s"
+                         % (record["severity"], record["score"],
+                            record["title"]))
+            if record["status"] == "ELIMINATED":
+                lines.append("  AEGIS action: ELIMINATED (simulated) - "
+                             "AEGIS isolated the simulated instance in "
+                             "its sandbox and stopped it (incident %s)."
+                             % record["incident_id"])
+            else:
+                lines.append("  AEGIS action: OUT OF REACH - ALERTED WITH "
+                             "EVIDENCE - this attack happened on someone "
+                             "else's system, so AEGIS built an evidence "
+                             "report for the owner instead of acting on "
+                             "their machines (incident %s)."
+                             % record["incident_id"])
+            lines.append("  Recommended action: %s"
+                         % record["recommended_action"])
+            plan = record.get("plan") or {}
+            if plan:
+                lines.append("  Plan (SIMULATED): %s (score %.1f, "
+                             "legality %s - %s)"
+                             % (plan.get("name"), plan.get("score", 0),
+                                plan.get("legality"),
+                                plan.get("gate_status")))
+                lines.append("    %s" % plan.get("simulation_outcome"))
+            if record.get("blocklist_indicators"):
+                lines.append("  Added to blocklist: %s"
+                             % ", ".join(record["blocklist_indicators"]))
+            lines.append("  Verify until: %s - if this threat pattern "
+                         "appears again before then, AEGIS targets it "
+                         "again." % record["verify_until"])
+    else:
+        lines.append("No CRITICAL or HIGH threat to target today - "
+                     "nothing was eliminated and nothing was alerted.")
+    lines.append("")
+    lines.append("## Defence updates (blocklist + verify)")
+    lines.append("")
+    added = briefing.get("blocklist_added") or []
+    lines.append("- Blocklist: %d new indicator(s) added today%s."
+                 % (len(added),
+                    (" - " + ", ".join(added)) if added else ""))
+    reappeared = briefing.get("reappeared") or []
+    if reappeared:
+        for url, indicator, item in reappeared:
+            lines.append("- REAPPEARED: %s was seen again in '%s' "
+                         "(indicator: %s) - the threat is back inside "
+                         "its 7-day verify window, so AEGIS targets it "
+                         "again." % (url, item.get("title", "")[:80],
+                                     indicator))
+    else:
+        lines.append("- Verify: no targeted threat from the last 7 days "
+                     "reappeared today.")
     lines.append("")
     lines.append("## Tripwires added automatically (%d)"
                  % len(briefing["tripwires_added"]))
@@ -450,7 +528,19 @@ def write_briefing(project_root, briefing):
     lines.append("- Added %d tripwire(s) to the watcher, with no human "
                  "approval; every addition is in threats.json for review."
                  % len(briefing["tripwires_added"]))
-    lines.append("- Saved all findings to threats.json.")
+    lines.append("- Targeted %d CRITICAL/HIGH threat(s) through the "
+                 "full 6-phase cycle in simulation: %d ELIMINATED "
+                 "(simulated), %d OUT OF REACH - ALERTED WITH EVIDENCE."
+                 % (len(targeted),
+                    sum(1 for r in targeted
+                        if r["status"] == "ELIMINATED"),
+                    sum(1 for r in targeted
+                        if r["status"] != "ELIMINATED")))
+    lines.append("- Updated the blocklist with %d new indicator(s); "
+                 "checked every new item against it first."
+                 % len(added))
+    lines.append("- Saved all findings to threats.json and the "
+                 "blocklist to blocklist.json.")
     lines.append("")
     lines.append("## Honest note")
     lines.append("")
@@ -459,6 +549,11 @@ def write_briefing(project_root, briefing):
                  "matching on public titles and descriptions, not from a "
                  "human analyst. A HIGH score means 'look at this', not "
                  "'this will hurt you'.")
+    lines.append("ELIMINATED means simulated: AEGIS isolated and stopped "
+                 "a SIMULATED instance of the threat in its own sandbox - "
+                 "it did not touch any real machine. OUT OF REACH means "
+                 "the attack happened on someone else's system; AEGIS "
+                 "only warned the owner with evidence.")
     lines.append("")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -469,15 +564,47 @@ def run_daily_watch(project_root, fetcher=None):
     """Run one daily watch. Returns a summary dict.
 
     Steps: load what was seen before (and re-register saved
-    tripwires), fetch all sources, find NEW items (URLs never seen),
-    auto-register a tripwire for each HIGH/CRITICAL new item, save
-    threats.json, write the daily briefing.
+    tripwires), fetch all sources, check every item against the
+    blocklist (a hit raises the score), find NEW items (URLs never
+    seen), auto-register a tripwire for each HIGH/CRITICAL new
+    item, TARGET every CRITICAL/HIGH threat through the full
+    6-phase cycle in simulation (v1.5 - including HIGH/CRITICAL
+    items seen before but never targeted), update the blocklist
+    with the day's indicators, check whether any targeted threat
+    reappeared inside its 7-day verify window, save threats.json
+    and blocklist.json, write the daily briefing.
+
+    Targeting is idempotent per URL: a threat already targeted is
+    never targeted twice (unless it reappeared, which the briefing
+    says plainly).
     """
+    # v1.5: the targeting engine lives in aegis/daily_target.py.
+    # Lazy import - daily_target imports this module, so a top-level
+    # import would be circular.
+    from aegis.daily_target import (
+        add_indicators, blocklist_hit,
+        candidates_from_store, check_reappearances,
+        load_blocklist, save_blocklist, target_intel_items,
+    )
+
     today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     store = load_threats(project_root)
     load_persisted_tripwires(store)
+    blocklist = load_blocklist(project_root)
 
     result = fetch_all_sources(fetcher=fetcher)
+    # PREVENT (v1.5): check every fetched item against the
+    # blocklist FIRST - a hit means this threat was seen before,
+    # so it scores higher. The bonus is applied before the
+    # new/seen split, so reappearing threats are treated as more
+    # dangerous the second time.
+    for item in result["items"]:
+        hits = blocklist_hit(item, blocklist.get("entries") or {})
+        if hits:
+            item["blocklist_hit"] = hits
+            item["score"] = min(100, item["score"] + BLOCKLIST_HIT_BONUS)
+            item["severity"] = severity_for_score(item["score"])
+
     seen = store.get("seen", {})
     new_items = []
     for item in result["items"]:
@@ -485,6 +612,9 @@ def run_daily_watch(project_root, fetcher=None):
             new_items.append(item)
             seen[item["url"]] = {
                 "title": item["title"],
+                "url": item["url"],
+                "summary": item["summary"],
+                "matched_keywords": item["matched_keywords"],
                 "score": item["score"],
                 "severity": item["severity"],
                 "source": item["source"],
@@ -505,6 +635,49 @@ def run_daily_watch(project_root, fetcher=None):
                 "first_seen": today,
             }
 
+    # VERIFY (v1.5): did a targeted threat come back inside its
+    # 7-day window? A new item hitting one of its blocklist
+    # indicators says so - the old record is marked reappeared.
+    reappeared = check_reappearances(store, blocklist, new_items,
+                                     today=today)
+
+    # TARGET (v1.5): every CRITICAL/HIGH threat - new ones, plus
+    # the backlog: HIGH/CRITICAL items seen before but never
+    # targeted (for example everything v1.4 read before v1.5
+    # existed). Each targeted threat gets its own incident file.
+    candidates = ([i for i in new_items
+                   if i["severity"] in ("HIGH", "CRITICAL")]
+                  + candidates_from_store(store))
+    targeted = target_intel_items(candidates, project_root, store,
+                                  today)
+    targeted_urls = {r["url"] for r in targeted}
+
+    # DEFENCE UPDATE (v1.5): the day's indicators go on the
+    # blocklist. Indicators from a targeted threat are linked to
+    # it, so a later hit can say "this threat is back".
+    blocklist_added = []
+    for item in new_items:
+        added = add_indicators(
+            project_root, blocklist, item,
+            targeted_url=item["url"] if item["url"] in targeted_urls
+            else None, today=today)
+        blocklist_added.extend(added)
+        if item["url"] in targeted_urls:
+            record = store["targeted"][item["url"]]
+            record.setdefault("blocklist_indicators", []).extend(added)
+    for record in targeted:
+        if record["url"] not in {i["url"] for i in new_items}:
+            # Backlog item (seen before today): its indicators were
+            # not in today's new items, so add them now.
+            added = add_indicators(
+                project_root, blocklist,
+                {"title": record["title"], "summary": "",
+                 "url": record["url"], "source": record["source"]},
+                targeted_url=record["url"], today=today)
+            record.setdefault("blocklist_indicators", []).extend(added)
+            blocklist_added.extend(added)
+    save_blocklist(project_root, blocklist)
+
     store["seen"] = seen
     store["updated_at"] = datetime.datetime.now(
         datetime.timezone.utc).isoformat()
@@ -515,6 +688,9 @@ def run_daily_watch(project_root, fetcher=None):
         "sources": result["sources"],
         "new_items": new_items,
         "tripwires_added": tripwires_added,
+        "targeted": targeted,
+        "blocklist_added": sorted(set(blocklist_added)),
+        "reappeared": reappeared,
     }
     briefing_path = write_briefing(project_root, briefing)
     return {
@@ -522,6 +698,10 @@ def run_daily_watch(project_root, fetcher=None):
         "sources": result["sources"],
         "new_items": new_items,
         "tripwires_added": tripwires_added,
+        "targeted": targeted,
+        "blocklist_added": sorted(set(blocklist_added)),
+        "reappeared": reappeared,
         "briefing_path": briefing_path,
         "threats_path": threats_path(project_root),
+        "blocklist_path": blocklist_path(project_root),
     }

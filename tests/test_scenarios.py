@@ -9,15 +9,50 @@ from simulator.scenarios import list_scenarios, get_scenario
 
 
 class TestScenarios(unittest.TestCase):
-    def test_all_eight_scenarios_defined(self):
-        # v1.4 added daily-watch as the 8th scenario.
+    def test_all_nine_scenarios_defined(self):
+        # v1.4 added daily-watch as the 8th scenario; v1.5 added
+        # daily-target as the 9th.
         names = list_scenarios()
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 9)
         for expected in ("rogue-ai-replication", "drone-swarm",
                          "robot-dog", "benign-delivery",
                          "quantum-intercept", "global-watch",
-                         "rogue-drone-takeover", "daily-watch"):
+                         "rogue-drone-takeover", "daily-watch",
+                         "daily-target"):
             self.assertIn(expected, names)
+
+    def test_daily_target_eliminates_kit_and_alerts_cloud(self):
+        import tempfile, shutil
+        tmpdir = tempfile.mkdtemp()
+        try:
+            scenario = get_scenario("daily-target")
+            targeting = scenario.intel_targeting["targeting"]
+            self.assertEqual(len(targeting), 2)
+            # CRITICAL fake agent kit: ELIMINATED (simulated).
+            self.assertEqual(targeting[0]["severity"], "CRITICAL")
+            self.assertEqual(targeting[0]["reach"], "ELIMINATED")
+            self.assertEqual(targeting[0]["status"], "ELIMINATED")
+            self.assertIsNotNone(targeting[0]["plan"])
+            # HIGH attack on another company's cloud: OUT OF REACH.
+            self.assertEqual(targeting[1]["severity"], "HIGH")
+            self.assertEqual(targeting[1]["reach"], "OUT OF REACH")
+            self.assertEqual(targeting[1]["status"],
+                             "ALERTED_WITH_EVIDENCE")
+            self.assertIn("Owner", targeting[1]["recommended_action"])
+            guardian = Guardian(auto_confirm=False)
+            incident = guardian.run(scenario, output_dir=tmpdir,
+                                    print_timeline=False)
+            self.assertEqual(incident.threat_level, "RED")
+            self.assertEqual(incident.status, "STOPPED")
+            # The controlled entity was stopped; the uncontrolled one
+            # had its links isolated in simulation but was NOT shut
+            # down - it got an evidence report for its owner instead.
+            self.assertEqual(scenario.entities[0].status, "STOPPED")
+            self.assertEqual(scenario.entities[1].status, "ISOLATED")
+            self.assertTrue(any(a["action"] == "evidence_report_sent"
+                                for a in incident.actions))
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
     def test_daily_watch_adds_tripwire_and_stops_agent(self):
         import tempfile, shutil

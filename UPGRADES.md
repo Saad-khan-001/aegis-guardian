@@ -1,5 +1,16 @@
 # AEGIS — Future Upgrade Suggestions (beyond v1.1)
 
+## Completed in v1.5 (4 December 2026)
+- **Daily target and eliminate.** The daily watch now TARGETS
+  every CRITICAL/HIGH threat through the full 6-phase cycle in
+  simulation (status ELIMINATED or OUT OF REACH — ALERTED WITH
+  EVIDENCE), with a per-threat incident file, an out-of-the-box
+  plan, a recommended action, and a local blocklist that hardens
+  the next day's watch (+25 on a hit, 7-day reappearance check) —
+  see `aegis/daily_target.py`, `python3 main.py --daily-watch`,
+  and the `daily-target` scenario. (This was not itemised in the
+  list below; it is recorded here so the list stays honest.)
+
 ## Completed in v1.4 (4 December 2026)
 - **Autonomous daily threat reading.** AEGIS now reads new AI
   threats every day on its own from public sources (NVD, CISA KEV,

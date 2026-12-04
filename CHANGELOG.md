@@ -1,5 +1,90 @@
 # AEGIS Changelog
 
+## v1.5.0 "Daily Target and Eliminate" — 4 December 2026
+
+The daily watch no longer just FINDS threats — it TARGETS and
+ELIMINATES them early, every day. The user asked for exactly this:
+v1.4 read the news, scored it and added tripwires, but took no
+action on the threats themselves. v1.5 runs every CRITICAL/HIGH
+threat through the full 6-phase guardian cycle in simulation and
+records one of exactly two statuses — ELIMINATED (simulated) or
+OUT OF REACH — ALERTED WITH EVIDENCE. Simulation-only still
+applies: nothing here transmits radio, sends code to a real
+machine, or touches a weapon, and AEGIS never claims a real-world
+elimination that did not happen.
+
+### Added
+- `aegis/daily_target.py` (new):
+  - Reach classification: OUT OF REACH when the title/summary
+    says the attack already happened on a victim's system (data
+    breach / breach / breached / discloses / disclosed / victim /
+    stolen data / customer data stolen, word-boundary match);
+    otherwise ELIMINATED (simulated).
+  - Threat entity from an intel item: RogueAI when "rogue ai"
+    matched, Agent otherwise, Drone for drone/robot-dog items;
+    controlled when ELIMINATED, uncontrolled when OUT OF REACH;
+    deterministic id `INTEL-<8 hex of sha256(url)>`, TEST-NET
+    dummy IP 203.0.113.x, events from the item's matched keywords
+    (intel tripwire + mass_outbound / forbidden_access) — every
+    HIGH/CRITICAL item reaches RED.
+  - `target_intel_item()` / `target_intel_items()`: full Guardian
+    run in simulation, out-of-the-box plan, recommended action,
+    per-threat incident file (`incidents/`, status ELIMINATED or
+    ALERTED_WITH_EVIDENCE, `incident.daily_target` record), 7-day
+    verify window. Idempotent per URL — a second run never
+    re-targets the same threat.
+  - Recommended actions, in order: out-of-reach → owner reset
+    accounts / tell customers / apply vendor fix; docker → update
+    Docker + revoke API keys; mcp → remove fake MCP server, trusted
+    sources only; copilot → apply Microsoft fix, review Copilot
+    access; prompt injection → treat tool output as untrusted,
+    update agent; jailbreak → update to patched version; CVE-xxxx
+    → apply vendor patch; default → follow vendor fix in article,
+    indicator on blocklist.
+  - Blocklist (`blocklist.json`, git-ignored runtime output):
+    `extract_indicators()` pulls domains / repos / IPs / CVEs from
+    an item (news domains excluded), `add_indicators()` stores them
+    linked to the threat they came from, `blocklist_hit()` checks
+    new intel (+25 score bonus, capped at 100),
+    `check_reappearances()` marks a targeted threat REAPPEARED when
+    a new item hits one of its indicators inside its 7-day window.
+  - Upgrade path: `candidates_from_store()` rebuilds HIGH/CRITICAL
+    items seen before but never targeted (including the old v1.4
+    seen schema), so the first v1.5 run targets the backlog.
+- `aegis/threat_intel.py`: `run_daily_watch()` now checks every
+  item against the blocklist first, targets every CRITICAL/HIGH
+  threat (new + backlog), updates the blocklist, checks
+  reappearances, and writes briefings with an "AEGIS action" line
+  per CRITICAL/HIGH threat (STOPPED in simulation / ISOLATED /
+  PLAN READY / ALERTED WITH EVIDENCE + the one most important
+  recommended action), a "Defence updates" section (blocklist
+  indicators added, reappeared threats), and the v1.4 sources
+  section with honest offline/dropped-source notes. `blocklist_path()`
+  helper added next to `threats_path()`.
+- New scenario `daily-target`: simulated feed — a CRITICAL fake
+  agent kit stealing API keys (ELIMINATED in simulation, C2
+  isolation plan, civilian-legal) and a HIGH attack on another
+  company's cloud (OUT OF REACH — ALERTED WITH EVIDENCE, evidence
+  report for the owner). No network in tests.
+- `main.py --daily-watch` now prints the targeting summary
+  (counts by status, recommended action and plan per threat,
+  blocklist indicators added, reappeared threats).
+- `tests/test_daily_target.py` (new, 28 tests): reach
+  classification, recommended actions, indicator extraction,
+  blocklist add / hit / idempotency, entity building (RED),
+  out-of-the-box plan per threat, end-to-end targeting (both
+  statuses, per-threat incident files), idempotency, upgrade path,
+  blocklist-hit scoring, reappearance inside/after the window,
+  full daily-watch run with briefing action lines.
+- Version bump to 1.5.0 (`aegis/config.py`, `aegis/__init__.py`).
+
+### Changed
+- `tests/test_scenarios.py`: 9 scenarios (was 8), new
+  `test_daily_target_eliminates_kit_and_alerts_cloud`.
+- `tests/test_outofthebox.py`: scenario count 8 → 9.
+- `.gitignore`: `blocklist.json` added (runtime output, like
+  `threats.json`).
+
 ## v1.4.0 "Autonomous Daily Watch" — 4 December 2026
 
 AEGIS reads new AI threats every day ON ITS OWN, and it acts on

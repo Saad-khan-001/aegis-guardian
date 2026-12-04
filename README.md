@@ -1,6 +1,6 @@
 # AEGIS — Autonomous Guardian for Emergency Intervention & Shutdown
 
-**Version 1.4 "Autonomous Daily Watch" — a defensive safety system.**
+**Version 1.5 "Daily Target and Eliminate" — a defensive safety system.**
 
 AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
 
@@ -8,6 +8,18 @@ AEGIS is a guardian system based on the 6-phase rogue-AI shutdown algorithm:
 WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup
 ```
 
+v1.5 makes the daily watch ACT: it does not just FIND threats, it
+TARGETS and ELIMINATES them early, every day. Every CRITICAL or
+HIGH threat the watch reads goes through the full 6-phase guardian
+cycle in simulation — WATCH, TRACE, ISOLATE, STOP, VERIFY, PREVENT
+— and gets one of exactly two statuses: ELIMINATED (simulated: the
+simulated instance was isolated and stopped in AEGIS's sandbox) or
+OUT OF REACH — ALERTED WITH EVIDENCE (the threat lives on someone
+else's system, so AEGIS builds an evidence report plus the exact
+recommended actions for the owner instead). Every targeted threat
+also gets its own incident file and a neutralisation plan from the
+out-of-the-box engine, and its indicators (domains, repos, IPs,
+CVEs) go on a local blocklist that hardens the next day's watch.
 v1.4 adds the autonomous daily watch: AEGIS reads NEW AI threats
 every day on its own from public, no-key sources (NVD, CISA KEV,
 The Hacker News, BleepingComputer), scores them, and automatically
@@ -182,6 +194,7 @@ python3 main.py --scenario quantum-intercept
 python3 main.py --scenario global-watch
 python3 main.py --scenario rogue-drone-takeover
 python3 main.py --scenario daily-watch
+python3 main.py --scenario daily-target
 python3 main.py --global-watch-live
 python3 main.py --daily-watch
 python3 main.py --all
@@ -195,9 +208,14 @@ reached it falls back to marked sample data and says so.
 `--daily-watch` runs the autonomous daily threat watch: it fetches
 the public threat sources (NVD, CISA KEV, The Hacker News,
 BleepingComputer), scores new AI threats, adds a tripwire for every
-HIGH or CRITICAL item, and writes `briefings/YYYY-MM-DD.md` plus
+HIGH or CRITICAL item, TARGETS every CRITICAL/HIGH threat through
+the full 6-phase cycle in simulation (v1.5 — one incident file per
+threat, status ELIMINATED or OUT OF REACH — ALERTED WITH EVIDENCE),
+updates the local blocklist (`blocklist.json`) with the day's
+indicators, checks whether any targeted threat reappeared inside
+its 7-day verify window, and writes `briefings/YYYY-MM-DD.md` plus
 `threats.json`. Run it once a day (for example from a cron job) and
-AEGIS reads the news on its own.
+AEGIS reads the news — and acts on it — on its own.
 
 ## Public data sources (v1.2)
 
@@ -227,6 +245,7 @@ python3 -m unittest discover -s tests -v
 | `global-watch` | Public air traffic over southern Pakistan; a hostile aircraft squawks 7500 in a school no-fly zone | RED — aviation authorities alerted, normal traffic untouched |
 | `rogue-drone-takeover` | A hostile drone with a known protocol flies toward a crowd; a police counter-drone unit is on site | RED — engine invents ranked plans incl. the Triple Lock, chosen plan simulated to a forced landing |
 | `daily-watch` | AEGIS reads its own simulated threat feed, adds a tripwire for the HIGH item, and stops the agent that shows the new behaviour — on its own | RED — tripwire added automatically, agent stopped, verified clean |
+| `daily-target` | AEGIS targets two simulated daily threats through the full cycle: a CRITICAL fake agent kit stealing API keys, and a HIGH attack on another company's cloud | RED — kit ELIMINATED in simulation (stopped, C2 isolation plan), cloud attack OUT OF REACH — ALERTED WITH EVIDENCE |
 
 ## Project layout
 
@@ -251,7 +270,13 @@ aegis/
                          legality label, borrowed hands, plan simulation
   threat_intel.py        v1.4 autonomous daily watch: public threat
                          sources (NVD, CISA KEV, RSS feeds), keyword
-                         scoring, auto-tripwires, daily briefings
+                         scoring, auto-tripwires, daily briefings;
+                         v1.5 blocklist path + targeting hook
+  daily_target.py        v1.5 daily target and eliminate: reach
+                         classification (ELIMINATED vs OUT OF REACH),
+                         threat entities from intel items, out-of-the-box
+                         plan per threat, recommended actions, blocklist
+                         (add / hit / reappearance), idempotent targeting
   isolator.py            Phase 3 ISOLATE - min-cut strategy (block-all
                          fallback) + firewall commands as text prepared
                          by AEGIS (never run); aircraft are only flagged
@@ -265,7 +290,8 @@ aegis/
                          action (v1.4) + post-quantum response +
                          quantum sensing notes
 simulator/
-  scenarios.py           the 8 scenarios (incl. daily-watch, v1.4)
+  scenarios.py           the 9 scenarios (incl. daily-watch, v1.4, and
+                         daily-target, v1.5)
   run_scenario.py        scenario runner
 tests/
   test_watcher.py        tripwires, scoring, levels, Bayesian scoring
@@ -280,14 +306,73 @@ tests/
                          legality label, borrowed hands, takeover scenario
   test_threat_intel.py   v1.4 keyword scoring, parsers, offline fallback,
                          auto-tripwires, daily-watch run
+  test_daily_target.py   v1.5 reach classification, recommended actions,
+                         indicators + blocklist, targeting end to end,
+                         idempotency, upgrade path (seen-but-untargeted),
+                         reappearance, briefing action lines
 CHANGELOG.md             version history
 UPGRADES.md              future upgrade suggestions beyond v1.1
 incidents/               incident reports (created when scenarios run)
 briefings/               daily threat briefings (created by --daily-watch)
 threats.json             seen threats + auto-tripwires (created by
                          --daily-watch; never committed)
+blocklist.json           v1.5 defence blocklist: domains, repos, IPs and
+                         CVEs from targeted threats (created by
+                         --daily-watch; never committed)
 aegis.log                audit log (created when scenarios run)
 ```
+
+## What v1.5 adds (and what it does not)
+
+- **Daily target and eliminate (`aegis/daily_target.py`).** v1.4
+  only READ the news. v1.5 makes the daily watch ACT on every new
+  CRITICAL or HIGH threat: for each one AEGIS runs the full 6-phase
+  guardian cycle in simulation — WATCH (already scored), TRACE
+  (build a threat entity: RogueAI or Agent, with the source, URL,
+  keywords and affected systems from the intel), ISOLATE (firewall
+  commands as TEXT ONLY, never executed), STOP (autonomous stop,
+  v1.4 rules, audit-logged), VERIFY (a 7-day watch note: the threat
+  is re-checked in later daily runs), PREVENT (its indicators go on
+  the blocklist — see below). Targeting is idempotent per URL: a
+  threat already targeted is never targeted twice.
+- **Two statuses only, in exact words.** ELIMINATED means
+  "simulated — the simulated instance was isolated and stopped in
+  AEGIS's sandbox, with the action plan". OUT OF REACH — ALERTED
+  WITH EVIDENCE means "this threat lives on someone else's system
+  that AEGIS does not control — AEGIS cannot delete it there;
+  instead it wrote an evidence report and the exact recommended
+  actions for the owner (for example 'update Docker', 'block this
+  domain', 'disable this Copilot feature')". AEGIS never claims a
+  real-world elimination that did not happen. Each targeted threat
+  gets its own incident file in `incidents/` with that status, and
+  the briefing lists an "AEGIS action" line per threat.
+- **The defence blocklist (`blocklist.json`, git-ignored runtime
+  output).** Every daily run collects malicious domains, URLs, repo
+  names, IPs and CVEs from that day's intel (for example fake MCP
+  server repos) and adds them to the blocklist. The watcher checks
+  new intel against the blocklist first — a hit adds +25 to the
+  score (capped at 100), so a threat that comes back is treated as
+  more dangerous. A hit on an indicator from a targeted threat
+  inside its 7-day verify window marks that threat REAPPEARED in
+  the briefing.
+- **Out-of-the-box plan per threat.** For each targeted
+  CRITICAL/HIGH threat AEGIS asks the out-of-the-box engine for the
+  best neutralisation plan for that threat type (for an agent kit:
+  C2 isolation; for a rogue agent: protocol takeover) and includes
+  the top plan plus its legality label in the incident and the
+  briefing. Simulation only, as before.
+- **The backlog is targeted too.** The first v1.5 run also targets
+  HIGH/CRITICAL threats AEGIS has already SEEN but never targeted
+  (everything v1.4 read before v1.5 existed) — they are rebuilt
+  from `threats.json`, including the old v1.4 seen schema.
+- **New scenario `daily-target`.** A simulated feed: a CRITICAL
+  fake agent kit stealing API keys (ELIMINATED in simulation) and
+  a HIGH attack on another company's cloud (OUT OF REACH —
+  ALERTED WITH EVIDENCE). No network in tests.
+- **What v1.5 does NOT add:** any real-world elimination. AEGIS
+  still cannot delete a threat from someone else's system, still
+  transmits no radio, still sends no code to a real machine, and
+  still touches no weapon. ELIMINATED always means "in simulation".
 
 ## What v1.4 adds (and what it does not)
 

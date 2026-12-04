@@ -1,11 +1,19 @@
 """AEGIS - Autonomous Guardian for Emergency Intervention & Shutdown.
 
-Version 1.4 "Autonomous Daily Watch".
+Version 1.5 "Daily Target and Eliminate".
 
 A DEFENSIVE-ONLY safety system. It is a simulation and detection/response
 framework based on the 6-phase rogue-AI shutdown algorithm:
 
     WATCH -> TRACE -> ISOLATE -> STOP -> VERIFY, with PREVENT at startup.
+
+v1.5 makes the daily watch ACT: every CRITICAL/HIGH threat it reads
+is TARGETED through the full 6-phase cycle in simulation and
+eliminated early - or, when the threat lives on someone else's
+system, alerted with evidence. Two outcomes only, in exact words:
+ELIMINATED (simulated) or OUT OF REACH - ALERTED WITH EVIDENCE.
+The blocklist hardens AEGIS's own defences every day, and a threat
+that comes back inside its 7-day verify window is targeted again.
 
 v1.4 adds the autonomous daily watch: AEGIS reads new AI threats
 every day on its own from public, no-key sources (NVD, CISA KEV,
@@ -33,8 +41,8 @@ command AEGIS prepared. AEGIS acts on its own in simulation; a human
 reviews the audit log after.
 """
 
-__version__ = "1.4.0"
-__codename__ = "Autonomous Daily Watch"
+__version__ = "1.5.0"
+__codename__ = "Daily Target and Eliminate"
 
 from aegis.guardian import Guardian  # noqa: F401
 from aegis.config import VERSION, CODENAME  # noqa: F401

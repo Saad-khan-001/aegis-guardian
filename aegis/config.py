@@ -6,8 +6,8 @@ are a starting point from the v1.0 design and should be reviewed
 with real incident data as the system grows.
 """
 
-VERSION = "1.4.0"
-CODENAME = "Autonomous Daily Watch"
+VERSION = "1.5.0"
+CODENAME = "Daily Target and Eliminate"
 
 # ---------------------------------------------------------------------------
 # Tripwires (Phase 1 - WATCH)

@@ -11,6 +11,7 @@ Usage:
     python3 main.py --scenario global-watch
     python3 main.py --scenario rogue-drone-takeover
     python3 main.py --scenario daily-watch
+    python3 main.py --scenario daily-target
     python3 main.py --global-watch-live
     python3 main.py --daily-watch
     python3 main.py --all
@@ -56,7 +57,10 @@ def main():
                         "fetch public threat sources (NVD, CISA KEV, "
                         "The Hacker News, BleepingComputer), score new "
                         "AI threats, add tripwires for HIGH/CRITICAL "
-                        "items, and write briefings/YYYY-MM-DD.md")
+                        "items, TARGET every CRITICAL/HIGH threat "
+                        "through the full 6-phase cycle in simulation "
+                        "(v1.5), update the blocklist, and write "
+                        "briefings/YYYY-MM-DD.md")
     args = parser.parse_args()
 
     if args.list_scenarios:
@@ -91,8 +95,32 @@ def main():
                      item["source"]))
         print("Tripwires added automatically: %s"
               % (", ".join(summary["tripwires_added"]) or "none"))
+        targeted = summary.get("targeted") or []
+        eliminated = sum(1 for r in targeted
+                         if r["status"] == "ELIMINATED")
+        alerted = len(targeted) - eliminated
+        print("Targeted (v1.5, full cycle in simulation): %d "
+              "(%d ELIMINATED, %d OUT OF REACH - ALERTED WITH "
+              "EVIDENCE)" % (len(targeted), eliminated, alerted))
+        for record in targeted:
+            plan = record.get("plan") or {}
+            print("  [%s] %s - %s"
+                  % (record["status"], record["severity"],
+                     record["title"]))
+            print("      Recommended action: %s"
+                  % record["recommended_action"])
+            if plan:
+                print("      Plan (SIMULATED): %s (%s)"
+                      % (plan.get("name"), plan.get("gate_status")))
+        print("Blocklist indicators added: %d"
+              % len(summary.get("blocklist_added") or []))
+        if summary.get("reappeared"):
+            for url, indicator, item in summary["reappeared"]:
+                print("  REAPPEARED: %s (indicator %s) in '%s'"
+                      % (url, indicator, item.get("title", "")[:80]))
         print("Briefing: %s" % summary["briefing_path"])
         print("Findings: %s" % summary["threats_path"])
+        print("Blocklist: %s" % summary["blocklist_path"])
         return 0
 
     if args.all:
